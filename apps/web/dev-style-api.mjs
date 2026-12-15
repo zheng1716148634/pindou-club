@@ -69,7 +69,6 @@ async function handleStyleRequest(req, res, url, root) {
       style: url.searchParams.get('style') ?? '',
       image: new Blob([Buffer.concat(chunks)], { type: contentType }),
       count: Number(url.searchParams.get('count') ?? 2),
-      size: url.searchParams.get('size') ?? '1024x1024',
     });
 
     res.statusCode = 200;

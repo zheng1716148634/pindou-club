@@ -27,13 +27,6 @@ const ENDPOINT =
 
 export class StyleRequestError extends Error {}
 
-/** 上游只认三档尺寸，按原图方向挑一个，避免人像被裁 */
-function pickRequestSize(width: number, height: number): string {
-  if (width > height * 1.15) return '1536x1024';
-  if (height > width * 1.15) return '1024x1536';
-  return '1024x1024';
-}
-
 function drawToCanvas(image: ImageData): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = image.width;
@@ -77,8 +70,7 @@ export async function requestStyledImages(
   count = STYLE_CANDIDATES,
 ): Promise<Blob[]> {
   const body = await imageDataToPngBlob(image);
-  const size = pickRequestSize(image.width, image.height);
-  const url = `${ENDPOINT}?style=${style}&size=${size}&count=${count}`;
+  const url = `${ENDPOINT}?style=${style}&count=${count}`;
 
   let res: Response;
   try {

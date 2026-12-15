@@ -7,6 +7,7 @@ import {
   downloadPatternPdf,
   downloadPatternPng,
 } from '../../lib/export/index.js';
+import { cropImageData } from '../../lib/crop.js';
 import {
   ImageDecodeError,
   decodeImageBlob,
@@ -185,6 +186,18 @@ function onStyleSkip() {
   if (image) applySourceAndGenerate(image);
 }
 
+/**
+ * AI 风格图按 1:1 出图，个别上游仍会返回非方图；
+ * 这里居中裁成正方形，保证生成的图纸宽高一致。
+ */
+function centerSquare(image: ImageData): ImageData {
+  if (image.width === image.height) return image;
+  const side = Math.min(image.width, image.height);
+  const x = Math.floor((image.width - side) / 2);
+  const y = Math.floor((image.height - side) / 2);
+  return cropImageData(image, x, y, x + side, y + side);
+}
+
 /** 选了某张 AI 候选图：用生成图替换源图再跑拼豆管线 */
 async function onStylePicked(blob: Blob) {
   const image = pendingStyle.value;
@@ -192,7 +205,7 @@ async function onStylePicked(blob: Blob) {
   if (!image) return;
   try {
     const decoded = await decodeImageBlob(blob);
-    applySourceAndGenerate(decoded.imageData);
+    applySourceAndGenerate(centerSquare(decoded.imageData));
   } catch (error) {
     source.value = image;
     uploadError.value =

@@ -34,7 +34,6 @@ export default {
 
     try {
       const style = url.searchParams.get('style') ?? '';
-      const size = url.searchParams.get('size') ?? '1024x1024';
       const count = Number(url.searchParams.get('count') ?? 2);
 
       const image = await request.blob();
@@ -47,7 +46,6 @@ export default {
         style,
         image,
         count: Math.min(4, Math.max(1, Math.round(count) || 2)),
-        size,
       });
       return json({ images });
     } catch (error) {
