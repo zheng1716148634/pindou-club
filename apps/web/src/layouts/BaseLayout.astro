@@ -41,6 +41,7 @@ const fullTitle =
 const faviconHref = publicAsset('favicon.svg');
 const manifestHref = publicAsset('manifest.webmanifest');
 const swHref = publicAsset('sw.js');
+const isProd = import.meta.env.PROD;
 
 // 编辑器要占满视口并避开刘海屏，但不能全站禁用缩放——那会损害可访问性，
 // 也是移动端最常见的无障碍失分项。
@@ -127,11 +128,29 @@ const showScene = surface === 'marketing';
       })();
     </script>
 
-    <script is:inline define:vars={{ swHref }}>
+    {/*
+      Service Worker 只在生产环境注册。
+      开发环境必须清掉历史注册：旧 SW 用 cache-first 发页面与样式，
+      改完 CSS 刷新几次才生效，表现为「玻璃效果时有时无」。
+    */}
+    <script is:inline define:vars={{ swHref, isProd }}>
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register(swHref).catch(() => {});
-        });
+        if (isProd) {
+          window.addEventListener('load', () => {
+            navigator.serviceWorker.register(swHref).catch(() => {});
+          });
+        } else {
+          navigator.serviceWorker
+            .getRegistrations()
+            .then((regs) => regs.forEach((reg) => reg.unregister()))
+            .catch(() => {});
+          if ('caches' in window) {
+            caches
+              .keys()
+              .then((keys) => keys.forEach((key) => caches.delete(key)))
+              .catch(() => {});
+          }
+        }
       }
     </script>
   </head>

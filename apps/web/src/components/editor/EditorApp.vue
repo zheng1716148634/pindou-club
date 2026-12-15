@@ -550,7 +550,7 @@ onBeforeUnmount(() => {
           :href="ROUTES.home()"
           class="hidden shrink-0 text-sm font-semibold text-[var(--surface-text)] no-underline sm:inline"
         >
-          小旋拼豆
+          拼豆俱乐部
         </a>
         <span class="min-w-0 flex-1 truncate text-sm text-[var(--surface-text-muted)]">
           {{ fileName || '未选择图片' }}

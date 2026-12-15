@@ -35,7 +35,7 @@ export async function downloadPatternPdf(input: PdfExportInput): Promise<void> {
   const canvas = renderPatternCanvas({
     ...input,
     cellPx,
-    title: input.title ?? '小旋拼豆图纸',
+    title: input.title ?? '拼豆俱乐部图纸',
   });
 
   // 在画布底部追加打印校准提示条

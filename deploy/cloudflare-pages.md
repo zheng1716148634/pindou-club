@@ -131,7 +131,7 @@ STYLE_MODEL=gpt-image-1
 Workers 静态站 deploy 命令：
 
 ```yaml
-command: pages deploy apps/web/dist --project-name=xiaoxuan-pindou
+command: pages deploy apps/web/dist --project-name=pindou-club
 # 或（Workers assets 模型）
 command: deploy
 ```

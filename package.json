@@ -1,9 +1,9 @@
 {
-  "name": "xiaoxuan-pindou",
+  "name": "pindou-club",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "小旋拼豆 —— 拼豆图纸生成器 Web 免费版",
+  "description": "拼豆俱乐部 —— 拼豆图纸生成器 Web 免费版",
   "packageManager": "pnpm@9.15.9",
   "engines": {
     "node": ">=20.3.0"

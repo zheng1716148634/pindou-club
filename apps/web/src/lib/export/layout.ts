@@ -62,4 +62,4 @@ export function legendEntryLabel(code: string, beads: number, bags: number): str
 }
 
 /** 图纸页眉的品牌名（不是水印，只在页眉出现一次） */
-export const BRAND_TEXT = '小旋拼豆';
+export const BRAND_TEXT = '拼豆俱乐部';

@@ -1,6 +1,6 @@
 {
-  "name": "小旋拼豆",
-  "short_name": "小旋拼豆",
+  "name": "拼豆俱乐部",
+  "short_name": "拼豆俱乐部",
   "description": "把图片变成能照着摆的拼豆图纸",
   "start_url": "./editor/",
   "scope": "./",
