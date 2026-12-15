@@ -1,13 +1,19 @@
 {
-  "name": "ai-pindou",
+  "name": "xiaoxuan-pindou",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "爱拼豆 —— 拼豆图纸生成器 Web 免费版",
+  "description": "小旋拼豆 —— 拼豆图纸生成器 Web 免费版",
   "packageManager": "pnpm@9.15.9",
   "engines": {
     "node": ">=20.3.0"
   },
+  "browserslist": [
+    "> 0.5%",
+    "last 2 versions",
+    "Firefox ESR",
+    "not dead"
+  ],
   "scripts": {
     "dev": "pnpm --filter @aipindou/web dev",
     "build": "pnpm --filter @aipindou/web build",

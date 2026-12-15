@@ -106,7 +106,7 @@ const ownedSet = () => new Set(myPalette.state.ownedCodes);
       />
       <button
         type="button"
-        class="rounded bg-brand-500 px-2 py-1 text-xs text-white"
+        class="glass-cta rounded px-2 py-1 text-xs"
         @click="applyImport"
       >
         导入色号
@@ -119,7 +119,7 @@ const ownedSet = () => new Set(myPalette.state.ownedCodes);
         class="w-full rounded border border-[var(--surface-border)] bg-[var(--surface-base)] px-2 py-1 text-xs"
       />
 
-      <div class="max-h-48 overflow-y-auto rounded border border-[var(--surface-border)] p-1">
+      <div class="glass-chip max-h-48 overflow-y-auto rounded p-1">
         <button
           v-for="c in filteredColors()"
           :key="c.code"

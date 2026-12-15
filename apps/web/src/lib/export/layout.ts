@@ -61,6 +61,5 @@ export function legendEntryLabel(code: string, beads: number, bags: number): str
   return `${code} (${beads})  · ${bags}袋`;
 }
 
-/** 铺在色块上、写在色号底下。灰字才能在浅豆和深豆上都看见。 */
-export const WATERMARK_TEXT = '爱拼豆';
-export const WATERMARK_ALPHA = 0.14;
+/** 图纸页眉的品牌名（不是水印，只在页眉出现一次） */
+export const BRAND_TEXT = '小旋拼豆';

@@ -122,13 +122,6 @@ export const ROUTES = {
   sitemap: () => absolute(path('sitemap-index.xml')),
 } as const;
 
-/** 意见反馈外链，可在 .env 配置 PUBLIC_FEEDBACK_URL */
-export function feedbackUrl(): string {
-  const url = import.meta.env.PUBLIC_FEEDBACK_URL;
-  if (url && typeof url === 'string' && url.length > 0) return url;
-  return 'https://github.com/JackXhl/ai-pindou/issues/new';
-}
-
 /**
  * public/ 下静态资源路径（favicon、sw、manifest）。
  * 必须走 base，否则子路径部署时会请求到域名根并触发 Astro 报错。

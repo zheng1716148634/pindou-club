@@ -44,7 +44,7 @@ const confidenceLabel: Record<string, string> = {
 <BaseLayout title={title} description={description} structuredData={structuredData}>
   <SiteHeader />
 
-  <main class="mx-auto max-w-6xl px-4 py-12">
+  <main class="mx-auto max-w-6xl px-3 py-12 sm:px-4">
     <p class="m-0 text-sm text-[var(--surface-text-muted)]">
       <a href={ROUTES.palettes()} class="underline">色卡大全</a>
       /
@@ -64,7 +64,7 @@ const confidenceLabel: Record<string, string> = {
 
     {
       palette.attribution.notice && (
-        <aside class="mt-6 rounded-[var(--radius-card)] border border-[var(--surface-border)] bg-[var(--surface-raised)] p-4 text-sm text-[var(--surface-text-muted)]">
+        <aside class="glass mt-6 rounded-[var(--radius-glass)] p-5 text-sm text-[var(--surface-text-muted)]">
           {palette.attribution.notice}
         </aside>
       )
@@ -73,7 +73,7 @@ const confidenceLabel: Record<string, string> = {
     <div class="mt-8">
       <a
         href={ROUTES.editor()}
-        class="inline-block rounded-[var(--radius-control)] bg-brand-500 px-5 py-2.5 text-white no-underline"
+        class="glass-cta inline-block rounded-full px-5 py-2.5 no-underline"
       >
         用这套色卡生成图纸
       </a>
@@ -89,7 +89,7 @@ const confidenceLabel: Record<string, string> = {
           <li>
             <a
               href={ROUTES.convert(id, p.id)}
-              class="inline-block rounded-[var(--radius-control)] border border-[var(--surface-border)] px-3 py-1.5 text-sm text-[var(--surface-text)] no-underline hover:bg-[var(--surface-raised)]"
+              class="glass-chip inline-block rounded-full px-3 py-1.5 text-sm text-[var(--surface-text)] no-underline"
             >
               → {p.brand}（{p.count} 色）
             </a>
@@ -102,7 +102,7 @@ const confidenceLabel: Record<string, string> = {
     <ul class="mt-4 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
       {
         palette.colors.map((c) => (
-          <li class="rounded-[var(--radius-control)] border border-[var(--surface-border)] bg-[var(--surface-panel)] p-2">
+          <li class="glass-chip rounded-[var(--radius-control)] p-2">
             <div
               class="mb-2 h-10 rounded-sm border border-black/10"
               style={`background:${c.hex}`}

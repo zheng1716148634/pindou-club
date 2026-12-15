@@ -50,7 +50,7 @@ function onActivate() {
 
 <template>
   <li
-    class="overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] transition md:hover:-translate-y-0.5 md:hover:shadow-md"
+    class="glass-solid overflow-hidden rounded-[var(--radius-glass)] transition md:hover:-translate-y-0.5"
   >
     <component
       :is="mode === 'inline' ? 'button' : 'a'"
@@ -74,7 +74,7 @@ function onActivate() {
             {{ title }}
           </h3>
           <span
-            class="shrink-0 rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10px] font-medium tabular-nums text-[var(--surface-text-muted)]"
+            class="glass-chip shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium tabular-nums text-[var(--surface-text-muted)]"
           >
             {{ totalColors }} 色
           </span>

@@ -47,14 +47,14 @@ function qualityLabel(p: (typeof palettes)[number]): string {
 >
   <SiteHeader />
 
-  <main class="mx-auto max-w-6xl px-4 py-8 sm:py-12">
+  <main class="mx-auto max-w-6xl px-3 py-8 sm:px-4 sm:py-12">
     <h1 class="m-0 text-2xl sm:text-3xl">{t.palette.title}</h1>
     <p class="mt-3 max-w-3xl text-sm leading-relaxed text-[var(--surface-text-muted)] sm:text-base">
       {t.palette.description}
     </p>
 
     <aside
-      class="mt-6 rounded-[var(--radius-card)] border border-[var(--surface-border)] bg-[var(--surface-raised)] p-5 text-sm"
+      class="glass mt-6 rounded-[var(--radius-glass)] p-5 text-sm"
     >
       <h2 class="m-0 text-base">这些色值有多可信</h2>
       <p class="m-0 mt-2 text-[var(--surface-text-muted)]">
@@ -68,7 +68,7 @@ function qualityLabel(p: (typeof palettes)[number]): string {
     <ul class="mt-8 grid list-none gap-4 p-0 md:grid-cols-2">
       {
         palettes.map((p) => (
-          <li class="rounded-[var(--radius-card)] border border-[var(--surface-border)] bg-[var(--surface-panel)] p-5">
+          <li class="glass-solid rounded-[var(--radius-glass)] p-5">
             <a
               href={ROUTES.palette(p.id)}
               class="text-lg font-semibold text-[var(--surface-text)] no-underline hover:underline"

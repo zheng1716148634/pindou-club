@@ -9,6 +9,10 @@
  * 而编辑器与摆豆模式里，**界面本身绝不能有色相偏移**——用户正在肉眼判断
  * 「这颗豆是 A12 还是 A13」，周围只要有一点暖色或冷色调，判断就会被带偏。
  * 所以编辑器一律用纯中性灰，让画布上的图纸成为整个屏幕上唯一的彩色。
+ *
+ * 液态玻璃是叠加在这两套系统之上的第三层：玻璃只负责「透」与「反光」，
+ * 不负责「颜色」。因此编辑器里的玻璃变量全部是纯白/纯黑叠加（色度恒为 0），
+ * 营销页的玻璃才允许带品牌暖调。
  */
 
 @theme {
@@ -71,13 +75,166 @@
 
   --radius-card: 0.75rem;
   --radius-control: 0.5rem;
+
+  /* 液态玻璃专用圆角：Apple 的大圆角是玻璃感的一半 */
+  --radius-glass: 1.5rem;
+  --radius-glass-lg: 2rem;
+}
+
+/* ============================================================
+ * 液态玻璃 · 参数变量层
+ *
+ * 所有可调项都收敛在这里，改一处即可全站生效。
+ * 明暗两套主题各给一套；编辑器再单独覆盖一套中性灰。
+ * ============================================================ */
+
+:root {
+  /* 磨砂档：透过内容提升鲜艳度与亮度，玻璃感的关键 */
+  --lg-sat: 1.65;
+  --lg-bright: 1.03;
+  /* 模糊半径必须落在 10~20px：低了没质感，高了性能陡增 */
+  --lg-frost-blur: 12px;
+  /* 指针跟随的镜面高光强度 */
+  --lg-specular: rgba(255, 255, 255, 0.22);
+  /* 主行动按钮的配色（营销页用品牌珊瑚色，编辑器会覆盖成中性灰） */
+  /*
+   * 渐变起点必须够深：白字压在 oklch(0.65) 的珊瑚上只有 2.7:1，
+   * 达不到 WCAG AA 的 4.5:1。brand-700(0.48) 起跳，白字可达 4.8:1。
+   */
+  --lg-cta-tint: linear-gradient(
+    160deg,
+    var(--color-brand-700),
+    var(--color-brand-900)
+  );
+  --lg-cta-tint-hover: linear-gradient(
+    160deg,
+    var(--color-brand-600),
+    var(--color-brand-800)
+  );
+  --lg-cta-text: #ffffff;
+  --lg-cta-shadow: rgba(120, 52, 22, 0.55);
+  /* 背景颗粒与点阵：折射的「显影液」，没有高频细节就看不出玻璃在弯 */
+  --lg-grain-opacity: 0.14;
+  --lg-dot-color: rgba(122, 92, 62, 0.16);
 }
 
 /*
- * 编辑器外壳。在此容器内，语义色令牌整体切换到纯中性版本，
- * 组件不必关心自己身处哪套系统。
+ * 浅色主题：白系高 tint + 白高光 + 减淡投影。
+ * 切勿用黑 tint——浅色背景上会发灰发脏（实测结论）。
  */
-[data-surface='editor'] {
+html[data-theme='light'] {
+  --lg-tint: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.5),
+    rgba(255, 255, 255, 0.16) 42%,
+    rgba(255, 255, 255, 0.4)
+  );
+  --lg-rim: rgba(255, 255, 255, 0.92);
+  --lg-rim-top: rgba(255, 255, 255, 1);
+  --lg-rim-bot: rgba(255, 255, 255, 0.52);
+  --lg-inner-glow: rgba(255, 255, 255, 0.92);
+  --lg-inner-shade: rgba(92, 62, 40, 0.1);
+  --lg-shadow:
+    0 26px 60px -28px rgba(74, 52, 34, 0.32),
+    0 6px 16px -10px rgba(74, 52, 34, 0.16);
+  /* 无模糊档（滚动列表里的卡片）底色 */
+  --lg-solid-bg: rgba(255, 255, 255, 0.74);
+  /* 大面板（抽屉 / 弹窗 / 侧栏）：比卡片更实，保证长文本可读 */
+  --lg-panel-bg: rgba(255, 255, 255, 0.86);
+  --lg-chip-bg: rgba(255, 255, 255, 0.58);
+  /* 玻璃上的一枚小药丸（导航选中项、标签） */
+  --lg-pill: rgba(255, 255, 255, 0.72);
+
+  --lg-scene-bg: linear-gradient(168deg, #fdf9f6 0%, #f6efe9 58%, #efeaf4 100%);
+  --lg-blob-opacity: 0.8;
+  --lg-blob-1: radial-gradient(
+    circle at 42% 42%,
+    #ffc7a4,
+    #ff9c68 58%,
+    transparent 74%
+  );
+  --lg-blob-2: radial-gradient(
+    circle at 52% 44%,
+    #ffe4a6,
+    #ffc061 60%,
+    transparent 76%
+  );
+  --lg-blob-3: radial-gradient(
+    circle at 50% 46%,
+    #bcd8ff,
+    #8bb8f4 60%,
+    transparent 76%
+  );
+  --lg-blob-4: radial-gradient(
+    circle at 48% 50%,
+    #ffd2e6,
+    #f79dc5 60%,
+    transparent 76%
+  );
+}
+
+/* 暗色主题：暗底玻璃 + 白高光 + 深投影（iOS dark glass 观感） */
+html[data-theme='dark'] {
+  /*
+   * 关键：tint 必须是「暗底 + 少量白」而不是纯白低透明度。
+   * 纯白 tint 压在亮色斑块上会把背景整体提亮，白字直接消失；
+   * 暗底才能让玻璃后面的彩色被压住，文字始终读得出来。
+   */
+  --lg-tint: linear-gradient(
+    160deg,
+    rgba(22, 19, 24, 0.68),
+    rgba(22, 19, 24, 0.56) 42%,
+    rgba(22, 19, 24, 0.66)
+  );
+  --lg-rim: rgba(255, 255, 255, 0.44);
+  --lg-rim-top: rgba(255, 255, 255, 0.7);
+  --lg-rim-bot: rgba(255, 255, 255, 0.18);
+  --lg-inner-glow: rgba(255, 255, 255, 0.2);
+  --lg-inner-shade: rgba(0, 0, 0, 0.42);
+  --lg-shadow: 0 26px 64px -28px rgba(0, 0, 0, 0.66);
+  --lg-solid-bg: rgba(24, 21, 26, 0.84);
+  --lg-panel-bg: rgba(20, 18, 22, 0.88);
+  --lg-chip-bg: rgba(255, 255, 255, 0.09);
+  --lg-pill: rgba(255, 255, 255, 0.12);
+  --lg-specular: rgba(255, 255, 255, 0.12);
+
+  --lg-scene-bg: linear-gradient(168deg, #1c1418 0%, #14111a 58%, #0e0f17 100%);
+  /* 暗色下的色斑要更收敛：太亮会直接吃掉玻璃上的文字对比度 */
+  --lg-blob-opacity: 0.42;
+  --lg-blob-1: radial-gradient(
+    circle at 42% 42%,
+    #ff8a5c,
+    #e8501f 58%,
+    transparent 74%
+  );
+  --lg-blob-2: radial-gradient(
+    circle at 52% 44%,
+    #ffd479,
+    #f0a92f 60%,
+    transparent 76%
+  );
+  --lg-blob-3: radial-gradient(
+    circle at 50% 46%,
+    #6ea8ff,
+    #2f6bff 60%,
+    transparent 76%
+  );
+  --lg-blob-4: radial-gradient(
+    circle at 48% 50%,
+    #ff8fc4,
+    #e0459c 60%,
+    transparent 76%
+  );
+}
+
+/*
+ * 编辑器外壳：中性灰，色度恒为 0。
+ *
+ * 这里刻意覆盖掉主题的玻璃变量——玻璃的 tint、高光、投影全部换成
+ * 纯白/纯黑叠加。用户正在比对豆色，玻璃一旦带上一丁点暖调，
+ * 判断就会被带偏。编辑器也不跟随明暗主题切换，永远是这一套深色中性灰。
+ */
+html[data-surface='editor'] {
   --surface-base: var(--color-neutral-950);
   --surface-panel: var(--color-neutral-900);
   --surface-raised: var(--color-neutral-800);
@@ -86,15 +243,62 @@
   --surface-text-muted: var(--color-neutral-400);
   /* 画布底：中度灰。纯白或纯黑都会让浅色与深色豆分别「消失」在背景里 */
   --canvas-bg: var(--color-neutral-600);
+
+  --lg-tint: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.1),
+    rgba(255, 255, 255, 0.03) 42%,
+    rgba(255, 255, 255, 0.08)
+  );
+  --lg-rim: rgba(255, 255, 255, 0.38);
+  --lg-rim-top: rgba(255, 255, 255, 0.58);
+  --lg-rim-bot: rgba(255, 255, 255, 0.16);
+  --lg-inner-glow: rgba(255, 255, 255, 0.22);
+  --lg-inner-shade: rgba(0, 0, 0, 0.34);
+  --lg-shadow: 0 20px 48px -24px rgba(0, 0, 0, 0.62);
+  --lg-solid-bg: rgba(255, 255, 255, 0.07);
+  --lg-panel-bg: rgba(18, 18, 20, 0.82);
+  --lg-chip-bg: rgba(255, 255, 255, 0.05);
+  --lg-pill: rgba(255, 255, 255, 0.12);
+  --lg-specular: rgba(255, 255, 255, 0.16);
+
+  /*
+   * 编辑器里的强调色也必须是中性灰。
+   *
+   * 珊瑚橙按钮紧挨着画布时，即使只有 40×28px，也会把「这颗豆偏暖还是偏冷」
+   * 的判断带偏——用户正在做的是像素级的肉眼比对，容不得任何色相暗示。
+   * 所以编辑器里选中态用亮度而不是色相来表达。
+   */
+  --lg-cta-tint: linear-gradient(
+    160deg,
+    var(--color-neutral-200),
+    var(--color-neutral-400)
+  );
+  --lg-cta-tint-hover: linear-gradient(
+    160deg,
+    var(--color-neutral-100),
+    var(--color-neutral-300)
+  );
+  --lg-cta-text: var(--color-neutral-950);
+  --lg-cta-shadow: rgba(0, 0, 0, 0.5);
 }
 
-[data-surface='marketing'] {
+html[data-surface='marketing'] {
   --surface-base: var(--color-warm-50);
   --surface-panel: var(--color-neutral-0);
   --surface-raised: var(--color-warm-100);
   --surface-border: var(--color-warm-200);
   --surface-text: var(--color-warm-900);
   --surface-text-muted: var(--color-warm-600);
+}
+
+html[data-surface='marketing'][data-theme='dark'] {
+  --surface-base: oklch(0.16 0.012 30);
+  --surface-panel: oklch(0.21 0.014 30);
+  --surface-raised: oklch(0.27 0.016 30);
+  --surface-border: oklch(0.35 0.018 30);
+  --surface-text: oklch(0.96 0.005 60);
+  --surface-text-muted: oklch(0.73 0.012 60);
 }
 
 @layer base {
@@ -105,13 +309,16 @@
     -webkit-text-size-adjust: 100%;
     /* 避免窄屏上出现横向滚动条 */
     overflow-x: clip;
+    /* 背景色画在根元素上，玻璃才有东西可以透 */
+    background: var(--surface-base, var(--color-warm-50));
   }
 
   body {
     margin: 0;
-    background: var(--surface-base, var(--color-warm-50));
+    background: transparent;
     color: var(--surface-text, var(--color-warm-900));
     overflow-x: clip;
+    min-height: 100dvh;
   }
 
   /* 中文标题不需要那么大的行高 */
@@ -149,5 +356,338 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-feature-settings: 'liga' 0;
+  }
+
+  /* ==========================================================
+     液态玻璃组件
+     ------------------------------------------------------------
+     结构约定（来自 Skill 模板的实测结论，不要改）：
+
+     · 模糊层用 ::before 承载，玻璃本体层用 ::after 承载，
+       元素本体即内容层，永远清晰。
+     · 绝不用 abs 定位的真实子元素承载模糊层——它在 button /
+       inline 容器里会与内容错位（Chrome 155 复现）。
+     · 折射滤镜由 JS 探测通过后写进 --lg-lens-f，伪元素用 var()
+       接收；JS 永不触碰伪元素。
+     · 禁止在 CSS 里裸写 backdrop-filter: url(...)：Safari 会把
+       整条混合声明丢掉，连 blur 都没了。
+     ========================================================== */
+
+  /*
+   * 无模糊档：滚动列表里的卡片、面板一律用它。
+   *
+   * 刻意不使用伪元素承载填充：绝对定位的伪元素会跟着滚动容器的内容
+   * 一起滚走，滚几屏之后面板底色就露馅了。元素自身的 background 与
+   * box-shadow 固定在盒子上，不会滚。
+   *
+   * 零 backdrop-filter = 零逐帧合成开销，几十张卡片同屏也不掉帧。
+   */
+  .glass-solid {
+    position: relative;
+    isolation: isolate;
+    background:
+      radial-gradient(
+        130px 100px at 30% 10%,
+        var(--lg-specular),
+        transparent 72%
+      ),
+      var(--lg-solid-bg);
+    box-shadow:
+      inset 0 0 0 1px var(--lg-rim),
+      inset 0 1px 0 0 var(--lg-rim-top),
+      inset 0 -1px 0 0 var(--lg-rim-bot),
+      inset 0 -22px 34px -26px var(--lg-inner-glow),
+      var(--lg-shadow);
+  }
+
+  .glass,
+  .glass-panel {
+    position: relative;
+    isolation: isolate;
+    --mx: 32%;
+    --my: 16%;
+  }
+
+  .glass::before,
+  .glass-panel::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  /* 真折射档：JS 注入 --lg-lens-f；未注入时走磨砂降级 */
+  .glass::before,
+  .glass-panel::before {
+    backdrop-filter: var(
+      --lg-lens-f,
+      blur(var(--lg-frost-blur))
+    )
+      saturate(var(--lg-sat))
+      brightness(var(--lg-bright));
+  }
+
+  /*
+   * 旧版 Safari（< 18）只认 -webkit-backdrop-filter。
+   *
+   * 这里必须用 @supports 单独兜底，不能直接把前缀版写在同一条规则里：
+   * Lightning CSS 会把同属性的前缀版与标准版合并，只保留一个，
+   * 结果是构建产物里只剩 -webkit- 版，Firefox 103+ 反而彻底没有模糊。
+   * 放在 @supports 里，标准属性可用的浏览器不会命中，只有旧 Safari 走这条。
+   */
+  @supports not (backdrop-filter: blur(1px)) {
+    .glass::before,
+    .glass-panel::before {
+      -webkit-backdrop-filter: blur(var(--lg-frost-blur))
+        saturate(var(--lg-sat))
+        brightness(var(--lg-bright));
+    }
+  }
+
+  .glass::after,
+  .glass-panel::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background:
+      radial-gradient(
+        140px 110px at var(--mx) var(--my),
+        var(--lg-specular),
+        transparent 72%
+      ),
+      var(--lg-fill);
+    box-shadow:
+      inset 0 0 0 1px var(--lg-rim),
+      inset 0 1px 0 0 var(--lg-rim-top),
+      inset 0 -1px 0 0 var(--lg-rim-bot),
+      inset 0 -22px 34px -26px var(--lg-inner-glow),
+      inset 0 14px 28px -24px var(--lg-inner-shade),
+      var(--lg-shadow);
+    pointer-events: none;
+  }
+
+  .glass {
+    --lg-fill: var(--lg-tint);
+  }
+
+  .glass-panel {
+    --lg-fill: var(--lg-panel-bg);
+  }
+
+  /* 玻璃上的一枚药丸：导航选中项、标签、图例 */
+  .glass-pill {
+    background: var(--lg-pill);
+    box-shadow:
+      inset 0 0 0 1px var(--lg-rim),
+      inset 0 1px 0 0 var(--lg-rim-top);
+  }
+
+  /* 导航链接：悬停浮起一枚玻璃药丸，当前页常驻 */
+  .lg-nav-link {
+    transition:
+      background-color 0.18s ease,
+      box-shadow 0.18s ease,
+      color 0.18s ease;
+  }
+
+  .lg-nav-link:hover {
+    background: var(--lg-pill);
+    box-shadow:
+      inset 0 0 0 1px var(--lg-rim),
+      inset 0 1px 0 0 var(--lg-rim-top);
+  }
+
+  .lg-nav-link[aria-current='page'] {
+    background: var(--lg-pill);
+    box-shadow:
+      inset 0 0 0 1px var(--lg-rim),
+      inset 0 1px 0 0 var(--lg-rim-top);
+    color: var(--surface-text);
+  }
+
+  /*
+   * 轻量玻璃片：不带伪元素，用于上百个色号小卡这类
+   * 「有玻璃感但不能有逐帧合成开销」的场景。
+   */
+  .glass-chip {
+    background: var(--lg-chip-bg);
+    box-shadow:
+      inset 0 0 0 1px var(--lg-rim),
+      inset 0 1px 0 0 var(--lg-rim-top);
+  }
+
+  /* 主行动按钮：品牌色实底 + 玻璃高光，压在玻璃上也不会消失 */
+  .glass-cta {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: var(--lg-cta-tint);
+    color: var(--lg-cta-text);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.45),
+      inset 0 -1px 0 0 rgba(0, 0, 0, 0.12),
+      0 10px 24px -12px var(--lg-cta-shadow);
+  }
+
+  .glass-cta::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    /* 高光压在左上角，且强度要克制——太亮会把白字的对比度吃掉 */
+    background: radial-gradient(
+      110px 70px at 22% 8%,
+      rgba(255, 255, 255, 0.22),
+      transparent 72%
+    );
+    pointer-events: none;
+  }
+
+  .glass-cta:hover {
+    background: var(--lg-cta-tint-hover);
+  }
+
+  /* ==========================================================
+     背景场景层
+     ------------------------------------------------------------
+     点阵 + 颗粒是折射的参照物：大块低频渐变被玻璃弯了也看不出来。
+     编辑器不挂这一层——彩色背景会直接干扰豆色判断。
+     ========================================================== */
+
+  .lg-scene {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    background: var(--lg-scene-bg);
+  }
+
+  .lg-scene::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: var(--lg-grain-opacity);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+    mix-blend-mode: overlay;
+  }
+
+  .lg-scene::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(
+      circle,
+      var(--lg-dot-color) 1.1px,
+      transparent 1.2px
+    );
+    background-size: 22px 22px;
+  }
+
+  .lg-blob {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(34px);
+    opacity: var(--lg-blob-opacity, 0.8);
+    animation: lg-drift 18s ease-in-out infinite alternate;
+  }
+
+  .lg-blob-1 {
+    width: 38vw;
+    height: 38vw;
+    left: -8vw;
+    top: -12vh;
+    background: var(--lg-blob-1);
+  }
+
+  .lg-blob-2 {
+    width: 32vw;
+    height: 32vw;
+    right: -7vw;
+    top: 18vh;
+    background: var(--lg-blob-2);
+    animation-duration: 14s;
+    animation-delay: -5s;
+  }
+
+  .lg-blob-3 {
+    width: 30vw;
+    height: 30vw;
+    left: 22vw;
+    bottom: -16vh;
+    background: var(--lg-blob-3);
+    animation-duration: 22s;
+    animation-delay: -9s;
+  }
+
+  .lg-blob-4 {
+    width: 24vw;
+    height: 24vw;
+    right: 12vw;
+    bottom: -8vh;
+    background: var(--lg-blob-4);
+    animation-duration: 16s;
+    animation-delay: -12s;
+  }
+
+  @keyframes lg-drift {
+    0% {
+      transform: translate(0, 0) scale(1);
+    }
+    50% {
+      transform: translate(4vw, 3vh) scale(1.08);
+    }
+    100% {
+      transform: translate(-3vw, -2vh) scale(0.97);
+    }
+  }
+
+  /* 内容层必须压在场景之上 */
+  .lg-content {
+    position: relative;
+    z-index: 1;
+    min-height: 100dvh;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lg-blob {
+      animation: none;
+    }
+  }
+
+  /*
+   * 无障碍降级：用户要求减少透明度时，玻璃退化为实底，
+   * 文字对比度反而更稳（WCAG 4.5:1 更容易达标）。
+   */
+  @media (prefers-reduced-transparency: reduce) {
+    .glass::before,
+    .glass-panel::before {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+
+    .glass::after,
+    .glass-panel::after {
+      background: var(--lg-fill);
+      box-shadow: inset 0 0 0 1px var(--lg-rim), var(--lg-shadow);
+    }
+  }
+
+  /* 主题按钮的两枚图标，按当前主题显隐 */
+  .lg-theme-toggle .lg-icon-sun,
+  .lg-theme-toggle .lg-icon-moon {
+    display: none;
+  }
+
+  html[data-theme='light'] .lg-theme-toggle .lg-icon-sun {
+    display: block;
+  }
+
+  html[data-theme='dark'] .lg-theme-toggle .lg-icon-moon {
+    display: block;
   }
 }

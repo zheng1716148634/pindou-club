@@ -8,7 +8,7 @@ import type { Dictionary } from './zh.js';
  */
 export const en: Dictionary = {
   site: {
-    name: 'AiPindou',
+    name: 'XiaoxuanPindou',
     tagline: 'Turn any image into a fuse bead pattern you can actually build',
     description:
       'Free online fuse bead pattern generator. Convert images into bead grids with real colour codes. Supports MARD 221, COCO, Perler, Hama and 2.6mm / 5mm bead sizes, with printable charts and per-bag shopping lists.',
@@ -18,7 +18,6 @@ export const en: Dictionary = {
     palettes: 'Colour charts',
     patterns: 'Patterns',
     guide: 'Guides',
-    feedback: 'Feedback',
   },
   home: {
     heroTitle: 'Upload an image, get a bead pattern you can follow',

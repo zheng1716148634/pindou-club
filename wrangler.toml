@@ -6,8 +6,11 @@
 #   构建命令：corepack enable && pnpm install && pnpm build
 #   部署命令：npx wrangler deploy
 #   非生产分支部署命令：npx wrangler versions upload
+#
+# 需要 wrangler v4+（run_worker_first 是 v4 的 assets 配置项）。
 
-name = "ai-pindou"
+name = "xiaoxuan-pindou"
+main = "worker/index.ts"
 compatibility_date = "2024-08-01"
 
 [assets]
@@ -15,3 +18,14 @@ directory = "apps/web/dist"
 # Astro 配置了 trailingSlash: 'always'
 html_handling = "force-trailing-slash"
 not_found_handling = "404-page"
+binding = "ASSETS"
+# AI 风格化接口走 Worker，其余路径照旧由静态资源直接返回
+run_worker_first = ["/api/*"]
+
+[vars]
+# 中转站上的模型名，按你的服务商实际提供情况改
+STYLE_MODEL = "gpt-image-1"
+
+# 密钥不要写进这里，用命令行下发：
+#   npx wrangler secret put STYLE_API_BASE_URL   # 例如 https://api.xxx.com/v1
+#   npx wrangler secret put STYLE_API_KEY

@@ -105,7 +105,7 @@ watch(() => props.image, () => {
 
 <template>
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-    <div class="max-w-xl rounded bg-[var(--surface-panel)] p-4 text-[var(--surface-text)]">
+    <div class="glass glass-panel max-w-xl rounded-[var(--radius-glass-lg)] p-5 text-[var(--surface-text)]">
       <h2 class="m-0 mb-2 text-base font-semibold">裁剪图片</h2>
       <p class="m-0 mb-3 text-xs text-[var(--surface-text-muted)]">
         拖拽调整选区。不需要裁剪可点「整图使用」。
@@ -120,14 +120,14 @@ watch(() => props.image, () => {
       <div class="mt-3 flex justify-end gap-2">
         <button
           type="button"
-          class="rounded border border-[var(--surface-border)] px-3 py-1.5 text-sm"
+          class="glass-chip rounded px-3 py-1.5 text-sm"
           @click="emit('skip')"
         >
           整图使用
         </button>
         <button
           type="button"
-          class="rounded bg-brand-500 px-3 py-1.5 text-sm text-white"
+          class="glass-cta rounded px-3 py-1.5 text-sm"
           @click="confirm"
         >
           确认裁剪

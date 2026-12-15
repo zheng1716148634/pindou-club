@@ -1,10 +1,9 @@
 ---
 import { useTranslations } from '../i18n/index.js';
-import { ROUTES, feedbackUrl, localeFromPath, type Locale } from '../lib/url.js';
+import { ROUTES, localeFromPath, type Locale } from '../lib/url.js';
 
 const locale: Locale = localeFromPath(Astro.url.pathname);
 const t = useTranslations(locale);
-const feedback = feedbackUrl();
 
 const links = [
   { href: ROUTES.editor(), label: t.nav.editor },
@@ -19,87 +18,147 @@ const current = Astro.url.pathname;
 {/*
   移动端：Logo + 汉堡。抽屉必须放在 header 外——header 的 backdrop-blur
   会建立 containing block，导致内部 fixed 只盖住顶栏高度，菜单错乱叠层。
+  同样的道理，抽屉自身也不能塞进带 backdrop-filter 的容器里做内层 fixed。
 */}
-<header
-  class="sticky top-0 z-40 border-b border-[var(--surface-border)] bg-[var(--surface-panel)]/95 backdrop-blur-md"
-  style="padding-top: env(safe-area-inset-top);"
->
-  <div class="mx-auto flex h-12 max-w-6xl items-center gap-2 px-4 md:h-14 md:gap-6">
-    <a
-      href={ROUTES.home()}
-      class="flex min-w-0 shrink-0 items-center gap-2 font-semibold text-[var(--surface-text)] no-underline"
+<header class="sticky top-0 z-40" style="padding-top: env(safe-area-inset-top);">
+  <div class="mx-auto max-w-6xl px-3 pt-2 md:px-4 md:pt-3">
+    <div
+      class="glass flex h-12 items-center gap-2 rounded-[var(--radius-glass)] px-2.5 md:h-14 md:gap-5 md:px-4"
+      data-lg-specular
     >
-      <span
-        class="inline-grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-500 text-sm text-white"
-        aria-hidden="true">豆</span
-      >
-      <span class="truncate text-[15px] md:text-base">{t.site.name}</span>
-    </a>
-
-    <nav aria-label="主导航" class="hidden min-w-0 flex-1 md:block">
-      <ul class="m-0 flex list-none items-center gap-1 p-0 text-sm">
-        {
-          links.map((link) => (
-            <li class="shrink-0">
-              <a
-                href={link.href}
-                aria-current={current.startsWith(link.href) ? 'page' : undefined}
-                class="inline-flex min-h-10 items-center whitespace-nowrap rounded-[var(--radius-control)] px-3 text-[var(--surface-text-muted)] no-underline hover:bg-[var(--surface-raised)] hover:text-[var(--surface-text)] aria-[current=page]:bg-[var(--surface-raised)] aria-[current=page]:text-[var(--surface-text)]"
-              >
-                {link.label}
-              </a>
-            </li>
-          ))
-        }
-      </ul>
-    </nav>
-
-    <div class="ml-auto flex items-center gap-1.5">
       <a
-        href={feedback}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="hidden items-center rounded-[var(--radius-control)] border border-[var(--surface-border)] px-3 py-2 text-sm text-[var(--surface-text-muted)] no-underline hover:bg-[var(--surface-raised)] lg:inline-flex"
+        href={ROUTES.home()}
+        class="flex min-w-0 shrink-0 items-center gap-2 no-underline"
       >
-        {t.nav.feedback}
+        <span
+          class="glass-cta inline-grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm"
+          aria-hidden="true">豆</span
+        >
+        <span class="truncate text-[15px] font-semibold text-[var(--surface-text)] md:text-base"
+          >{t.site.name}</span
+        >
       </a>
 
-      <a
-        href={ROUTES.editor()}
-        class="hidden h-10 items-center rounded-full bg-brand-500 px-4 text-sm font-medium text-white no-underline hover:bg-brand-600 md:inline-flex"
-      >
-        {t.home.ctaPrimary}
-      </a>
+      <nav aria-label="主导航" class="hidden min-w-0 flex-1 md:block">
+        <ul class="m-0 flex list-none items-center gap-1 p-0 text-sm">
+          {
+            links.map((link) => (
+              <li class="shrink-0">
+                <a
+                  href={link.href}
+                  aria-current={current.startsWith(link.href) ? 'page' : undefined}
+                  class="lg-nav-link inline-flex min-h-10 items-center whitespace-nowrap rounded-full px-3.5 text-[var(--surface-text-muted)] no-underline"
+                >
+                  {link.label}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
 
-      <button
-        type="button"
-        id="site-menu-toggle"
-        class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--surface-border)] text-[var(--surface-text)] hover:bg-[var(--surface-raised)] md:hidden"
-        aria-controls="site-mobile-nav"
-        aria-expanded="false"
-        aria-label="打开菜单"
-      >
-        <svg
-          class="site-menu-icon-open h-5 w-5"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
+      <div class="ml-auto flex items-center gap-1.5">
+        {/*
+          深浅色切换。图标按 <html data-theme> 显隐，无需 JS 改 DOM。
+        */}
+        <button
+          type="button"
+          id="lg-theme-toggle"
+          class="lg-theme-toggle glass-chip inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--surface-text)]"
+          aria-label="切换深浅色主题"
         >
-          <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"></path>
-        </svg>
-        <svg
-          class="site-menu-icon-close hidden h-5 w-5"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
+          <svg
+            class="lg-icon-sun h-5 w-5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="4"></circle>
+            <path
+              d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+            ></path>
+          </svg>
+          <svg
+            class="lg-icon-moon h-5 w-5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"></path>
+          </svg>
+        </button>
+
+        {/*
+          真折射（透镜）档：默认关闭，且只有 Chromium 系引擎可用。
+          引擎不支持时按钮根本不渲染——不做「点了没反应」的假开关。
+        */}
+        <button
+          type="button"
+          id="lg-lens-toggle"
+          data-lg-lens-toggle
+          class="glass-chip hidden h-10 w-10 items-center justify-center rounded-full text-[var(--surface-text)] lg:inline-flex"
+          aria-label="开启真折射效果"
+          aria-pressed="false"
+          title="真折射：仅 Chromium 内核支持，默认关闭"
         >
-          <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round"></path>
-        </svg>
-      </button>
+          <svg
+            class="h-5 w-5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"></path>
+          </svg>
+        </button>
+
+        <a
+          href={ROUTES.editor()}
+          class="glass-cta hidden h-10 items-center rounded-full px-4 text-sm font-medium no-underline md:inline-flex"
+        >
+          {t.home.ctaPrimary}
+        </a>
+
+        <button
+          type="button"
+          id="site-menu-toggle"
+          class="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--surface-text)] glass-chip md:hidden"
+          aria-controls="site-mobile-nav"
+          aria-expanded="false"
+          aria-label="打开菜单"
+        >
+          <svg
+            class="site-menu-icon-open h-5 w-5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"></path>
+          </svg>
+          <svg
+            class="site-menu-icon-close hidden h-5 w-5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round"></path>
+          </svg>
+        </button>
+      </div>
     </div>
   </div>
 </header>
@@ -109,23 +168,23 @@ const current = Astro.url.pathname;
   <button
     type="button"
     id="site-mobile-backdrop"
-    class="absolute inset-0 bg-black/40"
+    class="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
     aria-label="关闭菜单"
   >
   </button>
   <div
-    class="absolute inset-y-0 right-0 flex w-[min(100%,18.5rem)] flex-col bg-[var(--surface-panel)] shadow-2xl"
+    class="glass glass-panel absolute inset-y-0 right-0 flex w-[min(100%,18.5rem)] flex-col rounded-l-[var(--radius-glass-lg)]"
     style="padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);"
     role="dialog"
     aria-modal="true"
     aria-label="站点菜单"
   >
-    <div class="flex h-12 shrink-0 items-center justify-between border-b border-[var(--surface-border)] px-4">
+    <div class="flex h-14 shrink-0 items-center justify-between px-5">
       <span class="text-[15px] font-semibold text-[var(--surface-text)]">菜单</span>
       <button
         type="button"
         id="site-menu-close"
-        class="inline-flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--surface-raised)]"
+        class="inline-flex h-10 w-10 items-center justify-center rounded-full glass-chip text-[var(--surface-text)]"
         aria-label="关闭菜单"
       >
         <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -133,7 +192,7 @@ const current = Astro.url.pathname;
         </svg>
       </button>
     </div>
-    <nav aria-label="移动端导航" class="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+    <nav aria-label="移动端导航" class="min-h-0 flex-1 overflow-y-auto px-3 py-2">
       <ul class="m-0 flex list-none flex-col gap-1 p-0">
         {
           links.map((link) => (
@@ -141,29 +200,19 @@ const current = Astro.url.pathname;
               <a
                 href={link.href}
                 aria-current={current.startsWith(link.href) ? 'page' : undefined}
-                class="flex min-h-12 items-center rounded-xl px-3 text-[15px] text-[var(--surface-text)] no-underline hover:bg-[var(--surface-raised)] aria-[current=page]:bg-[var(--surface-raised)]"
+                class="lg-nav-link flex min-h-12 items-center rounded-full px-4 text-[15px] text-[var(--surface-text)] no-underline"
               >
                 {link.label}
               </a>
             </li>
           ))
         }
-        <li>
-          <a
-            href={feedback}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="flex min-h-12 items-center rounded-xl px-3 text-[15px] text-[var(--surface-text-muted)] no-underline hover:bg-[var(--surface-raised)]"
-          >
-            {t.nav.feedback}
-          </a>
-        </li>
       </ul>
     </nav>
-    <div class="shrink-0 border-t border-[var(--surface-border)] p-4">
+    <div class="shrink-0 p-4 pt-2">
       <a
         href={ROUTES.editor()}
-        class="flex min-h-12 items-center justify-center rounded-full bg-brand-500 text-[15px] font-medium text-white no-underline hover:bg-brand-600"
+        class="glass-cta flex min-h-12 items-center justify-center rounded-full text-[15px] font-medium no-underline"
       >
         {t.home.ctaPrimary}
       </a>
@@ -172,6 +221,52 @@ const current = Astro.url.pathname;
 </div>
 
 <script>
+  import {
+    disableLens,
+    enableLens,
+    isLensOn,
+    lensSupported,
+    toggleTheme,
+  } from '../lib/liquidGlass.js';
+
+  function setupSiteChrome() {
+    // ---------- 深浅色切换 ----------
+    const themeBtn = document.getElementById('lg-theme-toggle');
+    if (themeBtn instanceof HTMLButtonElement && themeBtn.dataset.bound !== '1') {
+      themeBtn.dataset.bound = '1';
+      themeBtn.addEventListener('click', () => {
+        const next = toggleTheme();
+        themeBtn.setAttribute(
+          'aria-label',
+          next === 'dark' ? '切换到浅色主题' : '切换到深色主题',
+        );
+      });
+    }
+
+    // ---------- 真折射开关 ----------
+    const lensBtn = document.getElementById('lg-lens-toggle');
+    if (lensBtn instanceof HTMLButtonElement && lensBtn.dataset.bound !== '1') {
+      lensBtn.dataset.bound = '1';
+      // 引擎不支持就根本不给按钮——宁可没有，也不给点了没反应的开关
+      if (!lensSupported()) {
+        lensBtn.remove();
+      } else {
+        lensBtn.classList.remove('hidden');
+        lensBtn.classList.add('inline-flex');
+        lensBtn.addEventListener('click', () => {
+          const on = !isLensOn();
+          if (on) enableLens();
+          else disableLens();
+          lensBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+          lensBtn.setAttribute(
+            'aria-label',
+            on ? '关闭真折射效果' : '开启真折射效果',
+          );
+        });
+      }
+    }
+  }
+
   function setupSiteMenu() {
     const toggle = document.getElementById('site-menu-toggle');
     const panel = document.getElementById('site-mobile-nav');
@@ -181,6 +276,10 @@ const current = Astro.url.pathname;
       return;
     }
 
+    // 收窄后的别名：闭包里 TypeScript 不会保留 instanceof 的类型收窄
+    const menuToggle: HTMLButtonElement = toggle;
+    const menuPanel: HTMLElement = panel;
+
     // 避免 astro:page-load 重复绑定
     if (toggle.dataset.menuBound === '1') return;
     toggle.dataset.menuBound = '1';
@@ -188,11 +287,11 @@ const current = Astro.url.pathname;
     const openIcon = toggle.querySelector('.site-menu-icon-open');
     const closeIcon = toggle.querySelector('.site-menu-icon-close');
 
-    function setOpen(open) {
-      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-      toggle.setAttribute('aria-label', open ? '关闭菜单' : '打开菜单');
-      panel.classList.toggle('hidden', !open);
-      panel.hidden = !open;
+    function setOpen(open: boolean) {
+      menuToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      menuToggle.setAttribute('aria-label', open ? '关闭菜单' : '打开菜单');
+      menuPanel.classList.toggle('hidden', !open);
+      menuPanel.hidden = !open;
       openIcon?.classList.toggle('hidden', open);
       closeIcon?.classList.toggle('hidden', !open);
       document.body.classList.toggle('overflow-hidden', open);
@@ -214,6 +313,10 @@ const current = Astro.url.pathname;
     });
   }
 
+  setupSiteChrome();
   setupSiteMenu();
-  document.addEventListener('astro:page-load', setupSiteMenu);
+  document.addEventListener('astro:page-load', () => {
+    setupSiteChrome();
+    setupSiteMenu();
+  });
 </script>

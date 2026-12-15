@@ -48,10 +48,14 @@ const viewport =
   surface === 'editor'
     ? 'width=device-width, initial-scale=1, viewport-fit=cover'
     : 'width=device-width, initial-scale=1';
+
+// 只有营销页挂液态玻璃背景场景。编辑器绝不能挂——
+// 彩色斑块会直接干扰用户对豆色的肉眼判断。
+const showScene = surface === 'marketing';
 ---
 
 <!doctype html>
-<html lang={locale === 'zh' ? 'zh-CN' : 'en'} data-surface={surface}>
+<html lang={locale === 'zh' ? 'zh-CN' : 'en'} data-surface={surface} data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content={viewport} />
@@ -78,7 +82,7 @@ const viewport =
     <meta property="og:locale" content={locale === 'zh' ? 'zh_CN' : 'en_US'} />
     <meta name="twitter:card" content="summary_large_image" />
 
-    <meta name="theme-color" content={surface === 'editor' ? '#1c1c1c' : '#fdfaf7'} />
+    <meta name="theme-color" content={surface === 'editor' ? '#1c1c1c' : '#fdf9f6'} />
     <link rel="icon" href={faviconHref} type="image/svg+xml" />
     <link rel="manifest" href={manifestHref} />
 
@@ -91,6 +95,38 @@ const viewport =
         />
       )
     }
+
+    {/*
+      主题必须在首帧之前定下来，否则系统深色偏好的用户会看到一闪的白。
+      这段脚本必须同步执行且留在 head 里，不能 defer、也不能挪到 body。
+    */}
+    <script is:inline>
+      (function () {
+        var theme = 'light';
+        try {
+          var stored = localStorage.getItem('xiaoxuan:theme');
+          if (stored === 'light' || stored === 'dark') {
+            theme = stored;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches
+          ) {
+            theme = 'dark';
+          }
+        } catch (e) {
+          theme = 'light';
+        }
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute(
+            'content',
+            theme === 'dark' ? '#14111a' : '#fdf9f6',
+          );
+        }
+      })();
+    </script>
+
     <script is:inline define:vars={{ swHref }}>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
@@ -100,6 +136,23 @@ const viewport =
     </script>
   </head>
   <body>
-    <slot />
+    {showScene && (
+      <div class="lg-scene" aria-hidden="true">
+        <div class="lg-blob lg-blob-1" />
+        <div class="lg-blob lg-blob-2" />
+        <div class="lg-blob lg-blob-3" />
+        <div class="lg-blob lg-blob-4" />
+      </div>
+    )}
+
+    <div class="lg-content">
+      <slot />
+    </div>
+
+    <script>
+      import { initSpecular } from '../lib/liquidGlass.js';
+      // 指针跟随的镜面高光挂在 document 上，页面间共享一份监听
+      initSpecular();
+    </script>
   </body>
 </html>

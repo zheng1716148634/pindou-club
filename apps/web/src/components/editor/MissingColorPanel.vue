@@ -56,7 +56,7 @@ function excludeAndRerun(item: MissingColorAdvice) {
       <li
         v-for="item in advice"
         :key="item.missing.code"
-        class="rounded-[var(--radius-control)] border border-[var(--surface-border)] p-2"
+        class="glass-chip rounded-[var(--radius-control)] p-2"
       >
         <button
           type="button"

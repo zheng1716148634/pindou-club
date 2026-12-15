@@ -50,7 +50,7 @@ const otherTargets = PALETTE_INDEX.filter((p) => p.id !== from);
 <BaseLayout title={title} description={description} structuredData={structuredData}>
   <SiteHeader />
 
-  <main class="mx-auto max-w-6xl px-4 py-12">
+  <main class="mx-auto max-w-6xl px-3 py-12 sm:px-4">
     <p class="m-0 text-sm text-[var(--surface-text-muted)]">
       <a href={ROUTES.palettes()} class="underline">色卡大全</a>
       /
@@ -62,7 +62,7 @@ const otherTargets = PALETTE_INDEX.filter((p) => p.id !== from);
     <p class="mt-3 max-w-3xl text-[var(--surface-text-muted)]">{description}</p>
 
     <aside
-      class="mt-6 rounded-[var(--radius-card)] border border-[var(--surface-border)] bg-[var(--surface-raised)] p-4 text-sm"
+      class="glass mt-6 rounded-[var(--radius-glass)] p-5 text-sm"
     >
       <p class="m-0 font-medium">换算质量总览</p>
       <p class="m-0 mt-1 text-[var(--surface-text-muted)]">
@@ -83,10 +83,10 @@ const otherTargets = PALETTE_INDEX.filter((p) => p.id !== from);
           <a
             href={ROUTES.convert(from, p.id)}
             class:list={[
-              'rounded border px-3 py-1 no-underline',
+              'rounded-full px-3 py-1 no-underline',
               p.id === to
-                ? 'border-brand-500 bg-brand-500 text-white'
-                : 'border-[var(--surface-border)] text-[var(--surface-text)]',
+                ? 'glass-cta'
+                : 'glass-chip text-[var(--surface-text)]',
             ]}
           >
             → {p.brand}
@@ -95,7 +95,7 @@ const otherTargets = PALETTE_INDEX.filter((p) => p.id !== from);
       }
     </div>
 
-    <div class="mt-8 overflow-x-auto">
+    <div class="glass-solid mt-8 overflow-x-auto rounded-[var(--radius-glass)] p-3">
       <table class="w-full min-w-[640px] border-collapse text-sm">
         <thead>
           <tr class="border-b border-[var(--surface-border)] text-left">

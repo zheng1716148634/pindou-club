@@ -9,8 +9,7 @@ import {
   shouldDrawCellCodes,
   shouldLabelAxis,
   legendEntryLabel,
-  WATERMARK_ALPHA,
-  WATERMARK_TEXT,
+  BRAND_TEXT,
 } from './layout.js';
 
 export type PngMode = 'color' | 'codes' | 'both';
@@ -86,8 +85,8 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#111111';
   ctx.font = 'bold 24px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText('爱拼豆', pad, pad + 26);
-  const brandW = ctx.measureText('爱拼豆').width;
+  ctx.fillText(BRAND_TEXT, pad, pad + 26);
+  const brandW = ctx.measureText(BRAND_TEXT).width;
 
   ctx.font = '16px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.fillStyle = '#222222';
@@ -183,9 +182,6 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
     step: axisStep,
   });
 
-  // 水印只铺在格子上，并写在色号之前：色号保持不透明，打印对照不受影响
-  drawWatermark(ctx, originX, originY, gridW, gridH);
-
   if (drawCodes) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -243,43 +239,6 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
   ctx.fillText(DISCLAIMER, pad, canvas.height - pad);
 
   return canvas;
-}
-
-function drawWatermark(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
-  ctx.clip();
-  ctx.font = 'bold 48px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.translate(x + w / 2, y + h / 2);
-  ctx.rotate(-Math.PI / 6);
-  const span = Math.max(w, h) * 1.5;
-  const stepX = 240;
-  const stepY = 170;
-  ctx.fillStyle = '#4b5563';
-  ctx.globalAlpha = WATERMARK_ALPHA;
-  for (let yy = -span; yy <= span; yy += stepY) {
-    for (let xx = -span; xx <= span; xx += stepX) {
-      ctx.fillText(WATERMARK_TEXT, xx, yy);
-    }
-  }
-  // 深色豆子上再用一层更浅的白字，否则黑格里完全看不见
-  ctx.fillStyle = '#ffffff';
-  ctx.globalAlpha = WATERMARK_ALPHA * 0.7;
-  for (let yy = -span; yy <= span; yy += stepY) {
-    for (let xx = -span; xx <= span; xx += stepX) {
-      ctx.fillText(WATERMARK_TEXT, xx + 1, yy + 1);
-    }
-  }
-  ctx.restore();
 }
 
 function drawPaletteBadge(

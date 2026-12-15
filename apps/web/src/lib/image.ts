@@ -20,13 +20,17 @@ export async function decodeImageFile(file: File): Promise<DecodedImage> {
   if (!file.type.startsWith('image/')) {
     throw new ImageDecodeError('这不是图片文件，请选择 JPG、PNG 或 WebP。');
   }
+  return decodeImageBlob(file);
+}
 
+/** 解码任意图片 Blob（AI 风格化返回的候选图也走这里） */
+export async function decodeImageBlob(blob: Blob): Promise<DecodedImage> {
   let bitmap: ImageBitmap;
   try {
     // from-image 让浏览器按 EXIF 方向解码。
     // 不加这一项，手机竖拍的照片会横过来——用户看到的是一张躺倒的图纸，
     // 而且多半会以为是自己拍错了。
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
   } catch {
     throw new ImageDecodeError('图片无法解码，可能是格式不受支持或文件已损坏。');
   }

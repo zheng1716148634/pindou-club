@@ -7,7 +7,6 @@ import {
   shouldDrawCellCodes,
   shouldLabelAxis,
   legendEntryLabel,
-  WATERMARK_ALPHA,
 } from './layout.js';
 
 describe('pickExportCellPx', () => {
@@ -72,12 +71,5 @@ describe('shouldLabelAxis', () => {
 describe('legendEntryLabel', () => {
   it('色号后紧跟颗数括号，与市面图纸 H7(332) 同一口径', () => {
     expect(legendEntryLabel('H7', 332, 1)).toBe('H7 (332)  · 1袋');
-  });
-});
-
-describe('watermark', () => {
-  it('浅到不挡色号，但截图时仍能辨认', () => {
-    expect(WATERMARK_ALPHA).toBeGreaterThanOrEqual(0.1);
-    expect(WATERMARK_ALPHA).toBeLessThanOrEqual(0.16);
   });
 });

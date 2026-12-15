@@ -187,11 +187,11 @@ onUnmounted(() => {
           type="button"
           role="tab"
           :aria-selected="activeTag === tag"
-          class="rounded-full border px-3 py-1.5 text-xs font-medium transition sm:text-sm"
+          class="rounded-full px-3 py-1.5 text-xs font-medium transition sm:text-sm"
           :class="
             activeTag === tag
-              ? 'border-brand-500 bg-brand-500 text-white'
-              : 'border-[var(--surface-border)] bg-[var(--surface-panel)] text-[var(--surface-text-muted)] hover:border-brand-300'
+              ? 'glass-cta'
+              : 'glass-chip text-[var(--surface-text-muted)]'
           "
           @click="activeTag = tag"
         >
@@ -200,16 +200,16 @@ onUnmounted(() => {
       </div>
 
       <div
-        class="inline-flex shrink-0 self-start rounded-[var(--radius-control)] border border-[var(--surface-border)] bg-[var(--surface-panel)] p-0.5"
+        class="glass-chip inline-flex shrink-0 self-start rounded-full p-0.5"
         role="group"
         aria-label="浏览方式"
       >
         <button
           type="button"
-          class="rounded-[calc(var(--radius-control)-2px)] px-3 py-1.5 text-xs font-medium transition sm:text-sm"
+          class="rounded-full px-3 py-1.5 text-xs font-medium transition sm:text-sm"
           :class="
             viewMode === 'waterfall'
-              ? 'bg-brand-500 text-white'
+              ? 'glass-pill text-[var(--surface-text)]'
               : 'text-[var(--surface-text-muted)] hover:text-[var(--surface-text)]'
           "
           @click="setViewMode('waterfall')"
@@ -218,10 +218,10 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="rounded-[calc(var(--radius-control)-2px)] px-3 py-1.5 text-xs font-medium transition sm:text-sm"
+          class="rounded-full px-3 py-1.5 text-xs font-medium transition sm:text-sm"
           :class="
             viewMode === 'page'
-              ? 'bg-brand-500 text-white'
+              ? 'glass-pill text-[var(--surface-text)]'
               : 'text-[var(--surface-text-muted)] hover:text-[var(--surface-text)]'
           "
           @click="setViewMode('page')"
@@ -256,7 +256,7 @@ onUnmounted(() => {
       >
         <button
           type="button"
-          class="min-h-10 rounded-[var(--radius-control)] border border-[var(--surface-border)] bg-[var(--surface-panel)] px-4 text-sm font-medium text-[var(--surface-text)] transition disabled:cursor-not-allowed disabled:opacity-40"
+          class="min-h-10 rounded-full px-4 text-sm font-medium text-[var(--surface-text)] transition disabled:cursor-not-allowed disabled:opacity-40 glass-chip"
           :disabled="page <= 1"
           @click="prevPage"
         >
@@ -267,7 +267,7 @@ onUnmounted(() => {
         </span>
         <button
           type="button"
-          class="min-h-10 rounded-[var(--radius-control)] border border-[var(--surface-border)] bg-[var(--surface-panel)] px-4 text-sm font-medium text-[var(--surface-text)] transition disabled:cursor-not-allowed disabled:opacity-40"
+          class="min-h-10 rounded-full px-4 text-sm font-medium text-[var(--surface-text)] transition disabled:cursor-not-allowed disabled:opacity-40 glass-chip"
           :disabled="page >= pageInfo.totalPages"
           @click="nextPage"
         >

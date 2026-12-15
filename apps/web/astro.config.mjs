@@ -6,6 +6,7 @@ import sitemap from '@astrojs/sitemap';
 import vue from '@astrojs/vue';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
+import { styleApiDev } from './dev-style-api.mjs';
 
 /** 仓库根目录（.env / .env.example 所在处） */
 const monorepoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -42,9 +43,6 @@ function pickEnv(root, key, fallback = '') {
 }
 
 export default defineConfig({
-  // 让 Astro / Vite 也从仓库根加载 PUBLIC_*（island、客户端代码）
-  envDir: monorepoRoot,
-
   // canonical 与 sitemap 的绝对 URL 基准。绝不在别处硬编码域名。
   site: pickEnv(monorepoRoot, 'PUBLIC_SITE_URL', 'http://localhost:4321'),
 
@@ -71,9 +69,13 @@ export default defineConfig({
     // appEntrypoint 让所有 Vue island 共享同一个 app 实例配置（这里用于装 Pinia）
     vue({ appEntrypoint: '/src/vue-app' }),
     sitemap(),
+    // 本地开发的 /api/style；线上由 worker/index.ts 提供同一接口
+    styleApiDev({ root: monorepoRoot }),
   ],
 
   vite: {
+    // Astro 7 移除了顶层 envDir，改由 Vite 读取：仓库根的 .env 仍能生效
+    envDir: monorepoRoot,
     plugins: [tailwindcss()],
     worker: {
       // 生成管线跑在 Worker 里，需要 ES 模块格式才能 import core

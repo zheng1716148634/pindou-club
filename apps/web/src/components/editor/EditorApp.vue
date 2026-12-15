@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computeBom } from '@aipindou/core';
 import { PALETTE_INDEX, describeSize, BEAD_UNITS } from '@aipindou/registry';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import {
@@ -8,6 +9,7 @@ import {
 } from '../../lib/export/index.js';
 import {
   ImageDecodeError,
+  decodeImageBlob,
   decodeImageFile,
   imageFileFromClipboard,
   imageFileFromDrop,
@@ -26,6 +28,7 @@ import CropDialog from './CropDialog.vue';
 import MissingColorPanel from './MissingColorPanel.vue';
 import MyPalettePanel from './MyPalettePanel.vue';
 import PatternCanvas from './PatternCanvas.vue';
+import StyleDialog from './StyleDialog.vue';
 
 const settings = useSettingsStore();
 const pattern = usePatternStore();
@@ -38,12 +41,20 @@ const drafts = useDraftStore();
 // 被 Vue 代理会带来毫无意义的开销
 const source = shallowRef<ImageData | null>(null);
 const pendingCrop = shallowRef<ImageData | null>(null);
+/** 裁剪完成、还没决定风格的图。有值就说明风格选择弹窗开着 */
+const pendingStyle = shallowRef<ImageData | null>(null);
 const fileName = ref('');
 const uploadError = ref('');
 const isDragging = ref(false);
 const highlightValue = ref<number | undefined>(undefined);
 const hoverCell = ref<{ col: number; row: number; value: number } | null>(null);
-const longestSide = ref(58);
+const longestSide = ref(Math.max(settings.prefs.cols, settings.prefs.rows));
+const customSizeOpen = ref(false);
+/** 自定义尺寸固定 1:1，宽高共用一个值，改任一侧另一侧跟着变 */
+const customSide = ref(Math.max(settings.prefs.cols, settings.prefs.rows));
+/** 自定义尺寸的合法区间：再大就只是拖慢生成，没人真会去摆 */
+const SIZE_MIN = 1;
+const SIZE_MAX = 130;
 const draftOpen = ref(false);
 const autosaveOffer = ref(false);
 
@@ -152,15 +163,41 @@ async function loadFile(file: File) {
   }
 }
 
+function enterStyleStep(image: ImageData) {
+  pendingStyle.value = image;
+}
+
 function onCropConfirm(image: ImageData) {
   pendingCrop.value = null;
-  applySourceAndGenerate(image);
+  enterStyleStep(image);
 }
 
 function onCropSkip() {
   const image = pendingCrop.value;
   pendingCrop.value = null;
+  if (image) enterStyleStep(image);
+}
+
+/** 选了「真实」或跳过：原图直接进管线，不经过任何服务器 */
+function onStyleSkip() {
+  const image = pendingStyle.value;
+  pendingStyle.value = null;
   if (image) applySourceAndGenerate(image);
+}
+
+/** 选了某张 AI 候选图：用生成图替换源图再跑拼豆管线 */
+async function onStylePicked(blob: Blob) {
+  const image = pendingStyle.value;
+  pendingStyle.value = null;
+  if (!image) return;
+  try {
+    const decoded = await decodeImageBlob(blob);
+    applySourceAndGenerate(decoded.imageData);
+  } catch (error) {
+    source.value = image;
+    uploadError.value =
+      error instanceof Error ? error.message : '风格图片解码失败，请换一张试试。';
+  }
 }
 
 function onFileChange(event: Event) {
@@ -320,11 +357,86 @@ function replaceHighlightWithBrush() {
 
 function changeLongestSide(value: number) {
   longestSide.value = value;
+  customSizeOpen.value = false;
   const image = source.value;
-  if (!image) return;
-  const suggested = suggestGridSize(image.width, image.height, value);
+  if (image) {
+    const suggested = suggestGridSize(image.width, image.height, value);
+    settings.setSize(suggested.cols, suggested.rows);
+    scheduleGenerate(0);
+    return;
+  }
+  // 样例 / 草稿没有源图，按现有图纸的比例重采样，画布才会跟着换尺寸
+  if (!pattern.grid) return;
+  const suggested = suggestGridSize(pattern.cols, pattern.rows, value);
   settings.setSize(suggested.cols, suggested.rows);
-  scheduleGenerate(0);
+  resampleCurrentPattern(suggested.cols, suggested.rows);
+}
+
+function toggleCustomSize() {
+  customSizeOpen.value = !customSizeOpen.value;
+  if (!customSizeOpen.value) return;
+  customSide.value = Math.max(settings.prefs.cols, settings.prefs.rows);
+}
+
+/** 直接指定边长：成品固定为正方形，宽高同为这一格数 */
+function applyCustomSize() {
+  const side = Math.min(
+    SIZE_MAX,
+    Math.max(SIZE_MIN, Math.round(Number(customSide.value) || SIZE_MIN)),
+  );
+  customSide.value = side;
+  if (side === settings.prefs.cols && side === settings.prefs.rows) return;
+  // 让预设高亮跟着实际尺寸走，避免停在和新尺寸无关的那一档
+  longestSide.value = side;
+  settings.setSize(side, side);
+
+  // 有源图就重跑管线；样例 / 草稿没有源图，改尺寸只能重采样现有图纸，
+  // 否则画布会一直停在旧尺寸上
+  if (source.value) {
+    scheduleGenerate(0);
+    return;
+  }
+  resampleCurrentPattern(side, side);
+}
+
+function resampleCurrentPattern(cols: number, rows: number) {
+  const grid = pattern.grid;
+  if (!grid) return;
+  if (cols === pattern.cols && rows === pattern.rows) return;
+  const next = resampleGrid(grid, pattern.cols, pattern.rows, cols, rows);
+  pattern.loadFromDraft({
+    cols,
+    rows,
+    grid: next,
+    colors: pattern.colors,
+    bom: computeBom(next, pattern.colors),
+  });
+  edit.resetHistory();
+  craft.stop();
+}
+
+/**
+ * 最近邻重采样。
+ *
+ * 格子本身就是离散色号，插值只会凭空造出不存在的颜色，
+ * 所以放大缩小时直接复制最近的一格。
+ */
+function resampleGrid(
+  grid: Uint16Array,
+  cols: number,
+  rows: number,
+  nextCols: number,
+  nextRows: number,
+): Uint16Array {
+  const next = new Uint16Array(nextCols * nextRows);
+  for (let y = 0; y < nextRows; y++) {
+    const sy = Math.min(rows - 1, Math.floor((y * rows) / nextRows));
+    for (let x = 0; x < nextCols; x++) {
+      const sx = Math.min(cols - 1, Math.floor((x * cols) / nextCols));
+      next[y * nextCols + x] = grid[sy * cols + sx] ?? 0;
+    }
+  }
+  return next;
 }
 
 function requireExportPayload() {
@@ -423,8 +535,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-[100dvh] flex-col bg-[var(--surface-base)] text-[var(--surface-text)]">
-    <div class="sticky top-0 z-30 shrink-0 border-b border-[var(--surface-border)] bg-[var(--surface-panel)]">
-      <header class="flex h-12 items-center gap-2 px-3 md:h-auto md:gap-3 md:px-4 md:py-2">
+    <div class="sticky top-0 z-30 shrink-0">
+      <div class="glass border-b border-[var(--surface-border)]" data-lg-specular>
+        <header class="flex h-12 items-center gap-2 px-3 md:h-auto md:gap-3 md:px-4 md:py-2">
         <button
           type="button"
           class="shrink-0 rounded border border-[var(--surface-border)] px-2.5 py-1 text-sm hover:bg-[var(--surface-raised)]"
@@ -437,7 +550,7 @@ onBeforeUnmount(() => {
           :href="ROUTES.home()"
           class="hidden shrink-0 text-sm font-semibold text-[var(--surface-text)] no-underline sm:inline"
         >
-          爱拼豆
+          小旋拼豆
         </a>
         <span class="min-w-0 flex-1 truncate text-sm text-[var(--surface-text-muted)]">
           {{ fileName || '未选择图片' }}
@@ -453,7 +566,7 @@ onBeforeUnmount(() => {
               class="rounded border px-2 py-1 text-xs"
               :class="
                 edit.tool === t.id
-                  ? 'border-brand-500 bg-brand-500 text-white'
+                  ? 'border-neutral-300 bg-neutral-200 text-neutral-950'
                   : 'border-[var(--surface-border)]'
               "
               :disabled="craft.active"
@@ -483,7 +596,7 @@ onBeforeUnmount(() => {
             class="rounded-[var(--radius-control)] border px-3 py-1.5 text-sm disabled:opacity-40"
             :class="
               craft.active
-                ? 'border-brand-500 bg-brand-500 text-white'
+                ? 'border-neutral-300 bg-neutral-200 text-neutral-950'
                 : 'border-[var(--surface-border)]'
             "
             :disabled="!pattern.hasPattern"
@@ -523,7 +636,7 @@ onBeforeUnmount(() => {
           </button>
           <button
             type="button"
-            class="rounded-[var(--radius-control)] bg-brand-500 px-3 py-1.5 text-sm text-white"
+            class="glass-cta rounded-[var(--radius-control)] px-3 py-1.5 text-sm"
             @click="fileInput?.click()"
           >
             {{ source || pattern.hasPattern ? '换一张图' : '选择图片' }}
@@ -538,7 +651,7 @@ onBeforeUnmount(() => {
         >
           <button
             type="button"
-            class="rounded-full bg-brand-500 px-3 py-1.5 text-xs font-medium text-white"
+            class="glass-cta rounded-full px-3 py-1.5 text-xs font-medium"
             @click="fileInput?.click()"
           >
             {{ source || pattern.hasPattern ? '换图' : '选图' }}
@@ -555,7 +668,7 @@ onBeforeUnmount(() => {
           </button>
           <div
             v-if="moreOpen"
-            class="absolute right-0 top-full z-40 mt-1 w-44 overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] shadow-lg"
+            class="glass glass-panel absolute right-0 top-full z-40 mt-1 w-44 overflow-hidden rounded-[var(--radius-glass)]"
             role="menu"
           >
             <button
@@ -650,11 +763,12 @@ onBeforeUnmount(() => {
           重做
         </button>
       </div>
+      </div>
     </div>
 
     <div
       v-if="craft.active"
-      class="flex flex-wrap items-center gap-3 border-b border-[var(--surface-border)] bg-[var(--surface-panel)] px-4 py-2 text-sm"
+      class="glass-solid flex flex-wrap items-center gap-3 border-b border-[var(--surface-border)] px-4 py-2 text-sm"
     >
       <span class="tabular">{{ craft.summary }}</span>
       <span class="tabular text-[var(--surface-text-muted)]">
@@ -671,7 +785,7 @@ onBeforeUnmount(() => {
         aria-valuemax="100"
       >
         <div
-          class="h-full bg-brand-500 transition-[width]"
+          class="h-full bg-neutral-200 transition-[width]"
           :style="{ width: `${Math.round(craft.progressRatio * 100)}%` }"
         />
       </div>
@@ -684,7 +798,7 @@ onBeforeUnmount(() => {
       </button>
       <button
         type="button"
-        class="min-h-11 flex-1 rounded-[var(--radius-control)] bg-brand-500 px-4 py-2.5 text-base font-medium text-white disabled:opacity-40 sm:flex-none sm:text-sm"
+        class="glass-cta min-h-11 flex-1 rounded-full px-4 py-2.5 text-base font-medium disabled:opacity-40 sm:flex-none sm:text-sm"
         :disabled="craftPickIndex === null"
         @click="markCraftPicked"
       >
@@ -697,7 +811,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="draftOpen"
-      class="max-h-48 overflow-y-auto border-b border-[var(--surface-border)] bg-[var(--surface-panel)] px-4 py-2 text-sm"
+      class="glass-solid max-h-48 overflow-y-auto border-b border-[var(--surface-border)] px-4 py-2 text-sm"
     >
       <p v-if="drafts.status" class="m-0 mb-2 text-xs text-[var(--surface-text-muted)]">
         {{ drafts.status }}
@@ -740,7 +854,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="exportOpen"
-      class="flex flex-wrap items-center gap-3 border-b border-[var(--surface-border)] bg-[var(--surface-panel)] px-4 py-2 text-sm"
+      class="glass-solid flex flex-wrap items-center gap-3 border-b border-[var(--surface-border)] px-4 py-2 text-sm"
     >
       <label class="flex items-center gap-2">
         <input v-model="mirroredExport" type="checkbox" />
@@ -749,7 +863,7 @@ onBeforeUnmount(() => {
       <span class="text-xs text-[var(--surface-text-muted)]">PNG / PDF 每格带色号，四边有坐标</span>
       <button
         type="button"
-        class="rounded-[var(--radius-control)] bg-brand-500 px-3 py-1.5 text-white disabled:opacity-40"
+        class="glass-cta rounded-[var(--radius-control)] px-3 py-1.5 disabled:opacity-40"
         :disabled="exportBusy"
         @click="runExport('png')"
       >
@@ -778,7 +892,7 @@ onBeforeUnmount(() => {
     <div class="flex min-h-0 flex-1">
       <!-- 左：参数（桌面常驻；手机用底部切换） -->
       <aside
-        class="w-72 shrink-0 overflow-y-auto border-r border-[var(--surface-border)] bg-[var(--surface-panel)] p-4"
+        class="glass-solid w-72 shrink-0 overflow-y-auto border-r border-[var(--surface-border)] p-4"
         :class="mobileTab === 'params' ? 'fixed inset-x-0 bottom-14 top-[5.75rem] z-20 block md:static md:z-auto md:top-auto md:bottom-auto' : 'hidden md:block'"
       >
         <section class="mb-6">
@@ -791,7 +905,7 @@ onBeforeUnmount(() => {
               class="flex-1 rounded-[var(--radius-control)] border px-2 py-1.5 text-sm"
               :class="
                 longestSide === preset
-                  ? 'border-brand-500 bg-brand-500 text-white'
+                  ? 'border-neutral-300 bg-neutral-200 text-neutral-950'
                   : 'border-[var(--surface-border)]'
               "
               @click="changeLongestSide(preset)"
@@ -803,6 +917,47 @@ onBeforeUnmount(() => {
             {{ sizeInfo.cols }}×{{ sizeInfo.rows }} 格 ·
             {{ sizeInfo.widthCm }}×{{ sizeInfo.heightCm }} cm ·
             {{ sizeInfo.boards }} 块底板
+          </p>
+          <button
+            type="button"
+            class="mt-2 text-xs text-[var(--surface-text-muted)] underline underline-offset-2"
+            @click="toggleCustomSize"
+          >
+            {{ customSizeOpen ? '收起自定义尺寸' : '自定义尺寸' }}
+          </button>
+          <div v-if="customSizeOpen" class="mt-2 flex items-center gap-2">
+            <input
+              v-model.number="customSide"
+              type="number"
+              :min="SIZE_MIN"
+              :max="SIZE_MAX"
+              aria-label="宽（列数）"
+              class="tabular w-full min-w-0 rounded-[var(--radius-control)] border border-[var(--surface-border)] bg-[var(--surface-base)] px-2 py-1.5 text-sm"
+              @keydown.enter="applyCustomSize"
+            />
+            <span class="text-xs text-[var(--surface-text-muted)]">×</span>
+            <input
+              v-model.number="customSide"
+              type="number"
+              :min="SIZE_MIN"
+              :max="SIZE_MAX"
+              aria-label="高（行数）"
+              class="tabular w-full min-w-0 rounded-[var(--radius-control)] border border-[var(--surface-border)] bg-[var(--surface-base)] px-2 py-1.5 text-sm"
+              @keydown.enter="applyCustomSize"
+            />
+            <button
+              type="button"
+              class="glass-cta shrink-0 rounded-[var(--radius-control)] px-3 py-1.5 text-sm"
+              @click="applyCustomSize"
+            >
+              应用
+            </button>
+          </div>
+          <p
+            v-if="customSizeOpen"
+            class="m-0 mt-1 text-xs text-[var(--surface-text-muted)]"
+          >
+            宽高联动 1:1，单位：格（{{ SIZE_MIN }}–{{ SIZE_MAX }}）
           </p>
         </section>
 
@@ -826,7 +981,7 @@ onBeforeUnmount(() => {
               class="flex-1 rounded-[var(--radius-control)] border px-2 py-1.5 text-sm"
               :class="
                 settings.prefs.unitId === id
-                  ? 'border-brand-500 bg-brand-500 text-white'
+                  ? 'border-neutral-300 bg-neutral-200 text-neutral-950'
                   : 'border-[var(--surface-border)]'
               "
               @click="settings.setUnit(id)"
@@ -968,7 +1123,7 @@ onBeforeUnmount(() => {
               <div class="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  class="min-h-11 flex-1 rounded-[var(--radius-control)] bg-brand-500 px-4 py-2 text-sm text-white sm:flex-none"
+                  class="glass-cta min-h-11 flex-1 rounded-full px-4 py-2 text-sm sm:flex-none"
                   @click="void restorePendingAutosave()"
                 >
                   恢复草稿
@@ -988,7 +1143,7 @@ onBeforeUnmount(() => {
             </p>
             <button
               type="button"
-              class="mt-4 min-h-11 w-full max-w-xs rounded-full bg-brand-500 px-5 py-2.5 text-white sm:w-auto sm:rounded-[var(--radius-control)]"
+              class="glass-cta mt-4 min-h-11 w-full max-w-xs rounded-full px-5 py-2.5 sm:w-auto"
               @click="fileInput?.click()"
             >
               选择图片
@@ -1045,7 +1200,7 @@ onBeforeUnmount(() => {
 
         <div
           v-if="pattern.status === 'generating'"
-          class="absolute inset-x-0 top-0 bg-brand-500 px-4 py-1 text-center text-sm text-white"
+          class="absolute inset-x-0 top-0 bg-neutral-200 px-4 py-1 text-center text-sm text-neutral-950"
         >
           正在生成…
         </div>
@@ -1059,7 +1214,7 @@ onBeforeUnmount(() => {
 
       <!-- 右：用料清单 -->
       <aside
-        class="w-72 shrink-0 overflow-y-auto border-l border-[var(--surface-border)] bg-[var(--surface-panel)] p-4"
+        class="glass-solid w-72 shrink-0 overflow-y-auto border-l border-[var(--surface-border)] p-4"
         :class="mobileTab === 'bom' ? 'fixed inset-x-0 bottom-14 top-[5.75rem] z-20 block lg:static lg:top-auto lg:bottom-auto lg:z-auto' : 'hidden lg:block'"
       >
         <h2 class="m-0 mb-1 text-sm font-semibold">用料清单</h2>
@@ -1147,7 +1302,7 @@ onBeforeUnmount(() => {
 
     <!-- 手机底部工具条 -->
     <nav
-      class="flex shrink-0 border-t border-[var(--surface-border)] bg-[var(--surface-panel)] md:hidden"
+      class="glass flex shrink-0 border-t border-[var(--surface-border)] md:hidden"
       aria-label="移动端导航"
     >
       <button
@@ -1161,7 +1316,7 @@ onBeforeUnmount(() => {
         class="flex-1 py-3 text-sm"
         :class="
           mobileTab === tab.id
-            ? 'text-brand-500'
+            ? 'text-neutral-200'
             : 'text-[var(--surface-text-muted)]'
         "
         @click="mobileTab = tab.id"
@@ -1172,7 +1327,7 @@ onBeforeUnmount(() => {
 
     <!-- 常驻状态栏：坐标与色号必须一直看得见，而不是藏在悬浮提示里 -->
     <footer
-      class="hidden shrink-0 items-center gap-4 border-t border-[var(--surface-border)] bg-[var(--surface-panel)] px-4 py-1.5 text-xs text-[var(--surface-text-muted)] sm:flex"
+      class="glass-solid hidden shrink-0 items-center gap-4 border-t border-[var(--surface-border)] px-4 py-1.5 text-xs text-[var(--surface-text-muted)] sm:flex"
     >
       <span class="tabular">
         {{ hoverCell ? `第 ${hoverCell.row + 1} 行 第 ${hoverCell.col + 1} 列` : '—' }}
@@ -1196,6 +1351,13 @@ onBeforeUnmount(() => {
       :image="pendingCrop"
       @confirm="onCropConfirm"
       @skip="onCropSkip"
+    />
+
+    <StyleDialog
+      v-if="pendingStyle"
+      :image="pendingStyle"
+      @skip="onStyleSkip"
+      @picked="onStylePicked"
     />
   </div>
 </template>

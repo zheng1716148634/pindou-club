@@ -26,7 +26,7 @@
 ### 创建
 
 1. [Workers & Pages](https://dash.cloudflare.com/) → **Create application** → **Pages** 标签  
-2. **Import an existing Git repository** → 选 `JackXhl/ai-pindou`
+2. **Import an existing Git repository** → 选本仓库（`spiral-bean-sorting-diagram`）
 
 ### 构建设置
 
@@ -93,6 +93,33 @@ directory = "apps/web/dist"
 
 Workers Builds 注入 [`WORKERS_CI_*`](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/#environment-variables) 系统变量（不是 `CF_PAGES_*`）。
 
+### AI 风格化的密钥与变量
+
+Q 版 / 卡通风格化走 Worker 的 `/api/style`（`worker/index.ts`），API Key 只放服务端，浏览器拿不到：
+
+| 类型 | 名称 | 说明 |
+| --- | --- | --- |
+| Secret | `STYLE_API_BASE_URL` | OpenAI 兼容中转站的接口根地址，如 `https://api.xxx.com/v1` |
+| Secret | `STYLE_API_KEY` | 该服务的 API Key |
+| Var | `STYLE_MODEL` | 图像编辑模型名，默认 `gpt-image-1`，见 `wrangler.toml` 的 `[vars]` |
+
+```bash
+npx wrangler secret put STYLE_API_BASE_URL
+npx wrangler secret put STYLE_API_KEY
+```
+
+本地开发把同样三项写进仓库根 `.env`，`pnpm dev` 会由 Vite 侧中间件提供同一接口（`apps/web/dev-style-api.mjs`，逻辑与 Worker 共用 `worker/style-core.mjs`）：
+
+```bash
+STYLE_API_BASE_URL=https://api.xxx.com/v1
+STYLE_API_KEY=sk-...
+STYLE_MODEL=gpt-image-1
+```
+
+没配置时，「Q 版 / 卡通」会直接提示缺哪个变量；「真实」风格不调用任何接口，始终可用。
+
+> `wrangler.toml` 用了 `main` + `run_worker_first`，需要 **wrangler v4+**。经典 Pages（方案 A）不支持 Worker 函数，AI 风格化只能用方案 B 或 C。
+
 ---
 
 ## 方案 C：GitHub Actions + Wrangler
@@ -104,7 +131,7 @@ Workers Builds 注入 [`WORKERS_CI_*`](https://developers.cloudflare.com/workers
 Workers 静态站 deploy 命令：
 
 ```yaml
-command: pages deploy apps/web/dist --project-name=ai-pindou
+command: pages deploy apps/web/dist --project-name=xiaoxuan-pindou
 # 或（Workers assets 模型）
 command: deploy
 ```

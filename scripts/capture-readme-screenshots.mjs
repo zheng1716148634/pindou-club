@@ -6,7 +6,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const baseUrl = (process.argv[2] ?? 'https://ai-pindou.aipindou.workers.dev').replace(/\/$/, '');
+const baseUrl = (process.argv[2] ?? 'http://localhost:4321').replace(/\/$/, '');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, 'assets');
 
@@ -37,10 +37,17 @@ async function waitForSamples(page) {
 
 await mkdir(outDir, { recursive: true });
 
-const browser = await chromium.launch({
-  headless: true,
-  args: ['--use-gl=angle', '--enable-webgl'],
-});
+// Playwright 自带的 Chromium 没装时（国内网络下载不便），退回系统 Chrome。
+// 两者都是 Chromium 内核，backdrop-filter / 液态玻璃的渲染结果一致。
+async function launchBrowser() {
+  try {
+    return await chromium.launch({ headless: true });
+  } catch {
+    return await chromium.launch({ channel: 'chrome', headless: true });
+  }
+}
+
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 
 const shots = [
