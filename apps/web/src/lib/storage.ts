@@ -38,6 +38,7 @@ export const KEYS = {
   lastSpec: 'last-spec',
   disclaimerAck: 'disclaimer-ack',
   canvasView: 'canvas-view',
+  migrations: 'migrations',
 } as const;
 
 export type StorageKey = (typeof KEYS)[keyof typeof KEYS];

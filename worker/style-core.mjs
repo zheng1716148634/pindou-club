@@ -180,6 +180,41 @@ async function callOpenAiCompatible({ baseUrl, apiKey, model, prompt, image, cou
 }
 
 /**
+ * 拉取上游模型列表（OpenAI 兼容的 GET /models，火山方舟同样支持）。
+ * 由前端通过服务端代理调用，避免浏览器直连上游被 CORS 拦截。
+ *
+ * @param {{ baseUrl: string, apiKey: string }} input
+ * @returns {Promise<string[]>}
+ */
+export async function listModels({ baseUrl, apiKey }) {
+  if (!baseUrl) throw new StyleError(400, '未填写 API 地址');
+  if (!apiKey) throw new StyleError(400, '未填写 API Key');
+
+  let endpoint;
+  try {
+    endpoint = new URL(`${baseUrl.replace(/\/+$/, '')}/models`);
+  } catch {
+    throw new StyleError(400, 'API 地址不是合法 URL');
+  }
+  if (endpoint.protocol !== 'https:' && endpoint.protocol !== 'http:') {
+    throw new StyleError(400, 'API 地址只支持 http(s)');
+  }
+
+  let res;
+  try {
+    res = await fetch(endpoint, { headers: { authorization: `Bearer ${apiKey}` } });
+  } catch (error) {
+    throw new StyleError(
+      502,
+      `连接上游失败：${error instanceof Error ? error.message : '网络错误'}`,
+    );
+  }
+  const payload = parseJson(await res.text(), res.status);
+  const items = Array.isArray(payload?.data) ? payload.data : [];
+  return items.map((m) => m?.id).filter(Boolean).sort();
+}
+
+/**
  * 调用风格化接口，返回 data URL 数组。
  *
  * @param {{

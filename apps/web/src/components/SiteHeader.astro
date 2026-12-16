@@ -270,7 +270,6 @@ const current = Astro.url.pathname;
   function setupSiteMenu() {
     const toggle = document.getElementById('site-menu-toggle');
     const panel = document.getElementById('site-mobile-nav');
-    const backdrop = document.getElementById('site-mobile-backdrop');
     const closeBtn = document.getElementById('site-menu-close');
     if (!(toggle instanceof HTMLButtonElement) || !(panel instanceof HTMLElement)) {
       return;
@@ -300,7 +299,7 @@ const current = Astro.url.pathname;
     toggle.addEventListener('click', () => {
       setOpen(toggle.getAttribute('aria-expanded') !== 'true');
     });
-    backdrop?.addEventListener('click', () => setOpen(false));
+    // 弹层统一不允许点击空白处关闭，只保留显式的关闭入口
     closeBtn?.addEventListener('click', () => setOpen(false));
     panel.querySelectorAll('a').forEach((link) => {
       link.addEventListener('click', () => setOpen(false));

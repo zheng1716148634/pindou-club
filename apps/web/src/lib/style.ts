@@ -5,6 +5,8 @@
  * dev 中间件）再用它自己的密钥转发给 OpenAI 兼容中转站。API Key 不经过浏览器。
  */
 
+import { isCustomActive, loadStyleApiSettings } from './apiSettings.js';
+
 export type StyleId = 'chibi' | 'cartoon';
 
 export interface StyleOption {
@@ -63,6 +65,17 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type });
 }
 
+/** 用户在「API 设置」里配了自定义上游时，通过请求头让服务端代理转发过去 */
+function customApiHeaders(): Record<string, string> {
+  const settings = loadStyleApiSettings();
+  if (!isCustomActive(settings)) return {};
+  return {
+    'x-style-base-url': settings.baseUrl.trim(),
+    'x-style-api-key': settings.apiKey.trim(),
+    'x-style-model': settings.model.trim(),
+  };
+}
+
 /** 调用风格化接口，返回候选图片 */
 export async function requestStyledImages(
   image: ImageData,
@@ -76,7 +89,7 @@ export async function requestStyledImages(
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'image/png' },
+      headers: { 'content-type': 'image/png', ...customApiHeaders() },
       body,
     });
   } catch {

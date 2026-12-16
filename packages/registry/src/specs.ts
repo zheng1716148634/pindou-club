@@ -55,8 +55,10 @@ export const DEFAULT_BOARD = BOARD_PRESETS[0]!;
  */
 export const SIZE_PRESETS: SizePreset[] = [
   { id: '29x29', cols: 29, rows: 29 },
+  { id: '52x52', cols: 52, rows: 52 },
   { id: '58x58', cols: 58, rows: 58 },
   { id: '87x87', cols: 87, rows: 87 },
+  { id: '104x104', cols: 104, rows: 104 },
   { id: '116x116', cols: 116, rows: 116 },
 ];
 

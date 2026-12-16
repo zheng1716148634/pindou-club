@@ -19,6 +19,7 @@ export interface PdfExportInput {
   /** 物理豆径 mm，用于页脚标注；1:1 需用户按「实际大小」打印 */
   beadWidthMm: number;
   mirrored?: boolean;
+  showOutline?: boolean;
   basename?: string;
 }
 
@@ -38,8 +39,9 @@ export async function downloadPatternPdf(input: PdfExportInput): Promise<void> {
     title: input.title ?? '拼豆俱乐部图纸',
   });
 
-  // 在画布底部追加打印校准提示条
-  const tipH = 48;
+  // 在画布底部追加打印校准提示条（按导出画布的实际倍率同步放大）
+  const ratio = Number(canvas.dataset.pixelRatio ?? 1);
+  const tipH = 48 * ratio;
   const out = document.createElement('canvas');
   out.width = canvas.width;
   out.height = canvas.height + tipH;
@@ -49,21 +51,25 @@ export async function downloadPatternPdf(input: PdfExportInput): Promise<void> {
   ctx.fillRect(0, 0, out.width, out.height);
   ctx.drawImage(canvas, 0, 0);
   ctx.fillStyle = '#333333';
-  ctx.font = '12px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.font = `${12 * ratio}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
   const physW = ((input.cols * input.beadWidthMm) / 10).toFixed(1);
   const physH = ((input.rows * input.beadWidthMm) / 10).toFixed(1);
   ctx.fillText(
     `打印：请选「实际大小 / 100%」，勿勾选适应页面。成品约 ${physW}×${physH} cm（按 ${input.beadWidthMm}mm 豆径估算）。色卡 ${input.paletteVersion}${input.mirrored ? ' · 镜像版' : ''}`,
-    24,
-    canvas.height + 18,
+    24 * ratio,
+    canvas.height + 18 * ratio,
   );
   // PDF 页内再画一条与物理 1cm 接近的参考（按 72dpi：1cm≈28.35pt，此处用 canvas 像素近似）
-  const cmBar = Math.round((10 / input.beadWidthMm) * cellPx);
+  const cmBar = Math.round((10 / input.beadWidthMm) * cellPx * ratio);
   ctx.fillStyle = '#111';
-  ctx.fillRect(24, canvas.height + 28, cmBar, 5);
+  ctx.fillRect(24 * ratio, canvas.height + 28 * ratio, cmBar, 5 * ratio);
   ctx.fillStyle = '#555';
-  ctx.font = '11px system-ui, sans-serif';
-  ctx.fillText('本条 ≈ 1 cm（与页眉校准条一致，请用尺子核对）', 24 + cmBar + 8, canvas.height + 33);
+  ctx.font = `${11 * ratio}px system-ui, sans-serif`;
+  ctx.fillText(
+    '本条 ≈ 1 cm（与页眉校准条一致，请用尺子核对）',
+    24 * ratio + cmBar + 8 * ratio,
+    canvas.height + 33 * ratio,
+  );
 
   const pngBytes = await canvasToPngBytes(out);
   const pdf = await PDFDocument.create();
@@ -89,7 +95,7 @@ export async function downloadPatternPdf(input: PdfExportInput): Promise<void> {
       height: drawH,
     });
   } else {
-    const overlapPx = cellPx * 2;
+    const overlapPx = cellPx * 2 * ratio;
     const pageContentPx = Math.floor(maxH / scale);
     let y0 = 0;
     let pageIndex = 0;
@@ -103,10 +109,14 @@ export async function downloadPatternPdf(input: PdfExportInput): Promise<void> {
       sctx.drawImage(out, 0, y0, out.width, sliceH, 0, 0, out.width, sliceH);
       // 页码条
       sctx.fillStyle = 'rgba(255,255,255,0.92)';
-      sctx.fillRect(0, sliceH - 22, slice.width, 22);
+      sctx.fillRect(0, sliceH - 22 * ratio, slice.width, 22 * ratio);
       sctx.fillStyle = '#444';
-      sctx.font = '11px system-ui, sans-serif';
-      sctx.fillText(`第 ${pageIndex + 1} 页 · 有重叠裁切线，请对齐后拼接`, 16, sliceH - 7);
+      sctx.font = `${11 * ratio}px system-ui, sans-serif`;
+      sctx.fillText(
+        `第 ${pageIndex + 1} 页 · 有重叠裁切线，请对齐后拼接`,
+        16 * ratio,
+        sliceH - 7 * ratio,
+      );
 
       const bytes = await canvasToPngBytes(slice);
       const embedded = await pdf.embedPng(bytes);

@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computeBom } from '@aipindou/core';
-import { PALETTE_INDEX, describeSize, BEAD_UNITS } from '@aipindou/registry';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { PALETTE_INDEX, SIZE_PRESETS, describeSize, BEAD_UNITS } from '@aipindou/registry';
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
 import {
   downloadBomCsv,
   downloadPatternPdf,
@@ -17,6 +25,7 @@ import {
   suggestGridSize,
 } from '../../lib/image.js';
 import { applySampleToEditor, loadSample } from '../../lib/samples.js';
+import { describeActiveApi, isCustomActive, loadStyleApiSettings } from '../../lib/apiSettings.js';
 import { ROUTES } from '../../lib/url.js';
 import { useCraftStore } from '../../stores/craft.js';
 import { useDraftStore } from '../../stores/drafts.js';
@@ -25,11 +34,17 @@ import { useMyPaletteStore } from '../../stores/myPalette.js';
 import { usePatternStore } from '../../stores/pattern.js';
 import { useSettingsStore } from '../../stores/settings.js';
 import SamplePatternGrid from '../SamplePatternGrid.vue';
+import ApiSettingsDialog from './ApiSettingsDialog.vue';
 import CropDialog from './CropDialog.vue';
 import MissingColorPanel from './MissingColorPanel.vue';
 import MyPalettePanel from './MyPalettePanel.vue';
 import PatternCanvas from './PatternCanvas.vue';
 import StyleDialog from './StyleDialog.vue';
+
+// 3D 预览依赖 three.js，体积较大，等用户点开时再按需加载
+const IronPreviewDialog = defineAsyncComponent(
+  () => import('./IronPreviewDialog.vue'),
+);
 
 const settings = useSettingsStore();
 const pattern = usePatternStore();
@@ -58,6 +73,19 @@ const SIZE_MIN = 1;
 const SIZE_MAX = 130;
 const draftOpen = ref(false);
 const autosaveOffer = ref(false);
+/** 熨烫效果 3D 预览弹窗 */
+const ironOpen = ref(false);
+
+const apiOpen = ref(false);
+/** 当前生效的 API 标签与是否自定义，用于按钮上的状态提示 */
+const apiLabel = ref('系统默认');
+const apiCustomActive = ref(false);
+
+function refreshApiStatus() {
+  const saved = loadStyleApiSettings();
+  apiCustomActive.value = isCustomActive(saved);
+  apiLabel.value = describeActiveApi(saved);
+}
 
 const canvasRef = ref<InstanceType<typeof PatternCanvas> | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -135,7 +163,7 @@ function runGenerate() {
       rows: settings.prefs.rows,
       sampleMode: settings.prefs.sampleMode,
       denoise: settings.denoise,
-      maxColors: settings.prefs.maxColors,
+      maxColors: settings.effectiveMaxColors,
       removeBackground: settings.prefs.removeBackground,
       dither: settings.prefs.dither,
       ditherAmount: 0.65,
@@ -463,6 +491,7 @@ function requireExportPayload() {
     colors: pattern.colors,
     bom: pattern.bom,
     mirrored: mirroredExport.value,
+    showOutline: settings.canvasView.showOutline,
     ...exportMeta.value,
   };
 }
@@ -494,7 +523,7 @@ async function runExport(kind: 'png' | 'pdf' | 'csv') {
 watch(
   () => [
     settings.prefs.paletteId,
-    settings.prefs.simplify,
+    settings.prefs.detail,
     settings.prefs.sampleMode,
     settings.prefs.maxColors,
     settings.prefs.removeBackground,
@@ -525,6 +554,7 @@ function onDocClick(event: MouseEvent) {
 onMounted(() => {
   window.addEventListener('paste', onPaste);
   document.addEventListener('click', onDocClick);
+  refreshApiStatus();
   void drafts.refresh();
   const sampleId = new URLSearchParams(window.location.search).get('sample');
   if (sampleId) {
@@ -570,7 +600,7 @@ onBeforeUnmount(() => {
         </span>
 
         <!-- 桌面：工具 + 操作横排 -->
-        <div class="ml-auto hidden items-center gap-2 md:flex">
+        <div class="ml-auto hidden flex-wrap items-center justify-end gap-1.5 md:flex md:gap-2 [&_button]:whitespace-nowrap">
           <div class="mr-1 flex flex-wrap items-center gap-1">
             <button
               v-for="t in editTools"
@@ -621,6 +651,14 @@ onBeforeUnmount(() => {
             type="button"
             class="rounded-[var(--radius-control)] border border-[var(--surface-border)] px-3 py-1.5 text-sm disabled:opacity-40"
             :disabled="!pattern.hasPattern"
+            @click="ironOpen = true"
+          >
+            熨烫预览
+          </button>
+          <button
+            type="button"
+            class="rounded-[var(--radius-control)] border border-[var(--surface-border)] px-3 py-1.5 text-sm disabled:opacity-40"
+            :disabled="!pattern.hasPattern"
             @click="void drafts.saveNamed()"
           >
             保存草稿
@@ -653,6 +691,14 @@ onBeforeUnmount(() => {
             @click="fileInput?.click()"
           >
             {{ source || pattern.hasPattern ? '换一张图' : '选择图片' }}
+          </button>
+          <button
+            type="button"
+            class="rounded-[var(--radius-control)] border border-[var(--surface-border)] px-3 py-1.5 text-sm"
+            :title="apiCustomActive ? `正在使用自定义 API：${apiLabel}` : '正在使用系统默认 API'"
+            @click="apiOpen = true"
+          >
+            API 设置<span class="ml-1" :class="apiCustomActive ? 'text-brand-500' : 'text-[var(--surface-text-muted)]'">· {{ apiLabel }}</span>
           </button>
         </div>
 
@@ -698,6 +744,15 @@ onBeforeUnmount(() => {
               class="flex w-full px-3 py-2.5 text-left text-sm disabled:opacity-40"
               :disabled="!pattern.hasPattern"
               role="menuitem"
+              @click="moreOpen = false; ironOpen = true"
+            >
+              熨烫预览
+            </button>
+            <button
+              type="button"
+              class="flex w-full px-3 py-2.5 text-left text-sm disabled:opacity-40"
+              :disabled="!pattern.hasPattern"
+              role="menuitem"
               @click="moreOpen = false; void drafts.saveNamed()"
             >
               保存草稿
@@ -726,6 +781,14 @@ onBeforeUnmount(() => {
               @click="moreOpen = false; canvasRef?.fit()"
             >
               适应窗口
+            </button>
+            <button
+              type="button"
+              class="flex w-full px-3 py-2.5 text-left text-sm"
+              role="menuitem"
+              @click="moreOpen = false; apiOpen = true"
+            >
+              API 设置 · {{ apiLabel }}
             </button>
           </div>
         </div>
@@ -910,20 +973,20 @@ onBeforeUnmount(() => {
       >
         <section class="mb-6">
           <h2 class="m-0 mb-2 text-sm font-semibold">成品尺寸</h2>
-          <div class="flex gap-2">
+          <div class="grid grid-cols-3 gap-2">
             <button
-              v-for="preset in [29, 58, 87, 116]"
-              :key="preset"
+              v-for="preset in SIZE_PRESETS"
+              :key="preset.id"
               type="button"
-              class="flex-1 rounded-[var(--radius-control)] border px-2 py-1.5 text-sm"
+              class="rounded-[var(--radius-control)] border px-2 py-1.5 text-sm"
               :class="
-                longestSide === preset
+                longestSide === preset.cols
                   ? 'border-neutral-300 bg-neutral-200 text-neutral-950'
                   : 'border-[var(--surface-border)]'
               "
-              @click="changeLongestSide(preset)"
+              @click="changeLongestSide(preset.cols)"
             >
-              {{ preset }}
+              {{ preset.cols }}
             </button>
           </div>
           <p class="tabular m-0 mt-2 text-xs text-[var(--surface-text-muted)]">
@@ -1005,12 +1068,15 @@ onBeforeUnmount(() => {
         </section>
 
         <section class="mb-6">
-          <label class="mb-1 block text-sm font-semibold" for="simplify">
-            细节与简化
+          <label class="mb-1 flex items-center justify-between text-sm font-semibold" for="detail">
+            <span>细节程度</span>
+            <span class="text-xs font-normal text-[var(--surface-text-muted)]">
+              {{ settings.prefs.detail }}%
+            </span>
           </label>
           <input
-            id="simplify"
-            v-model.number="settings.prefs.simplify"
+            id="detail"
+            v-model.number="settings.prefs.detail"
             type="range"
             min="0"
             max="100"
@@ -1018,7 +1084,10 @@ onBeforeUnmount(() => {
             class="w-full"
           />
           <p class="m-0 text-xs text-[var(--surface-text-muted)]">
-            往左保留更多细节，往右减少零星色号、更好摆。
+            拉得越高，拼豆色彩越还原原图（保留更多色号与细小色块）；越低越简化、色号更少更好摆。
+            <span v-if="pattern.hasPattern" class="tabular font-medium text-[var(--surface-text)]">
+              当前用色 {{ pattern.colors.length }} 色。
+            </span>
           </p>
         </section>
 
@@ -1034,6 +1103,7 @@ onBeforeUnmount(() => {
           >
             <option value="auto">自动</option>
             <option value="smooth">平滑平均</option>
+            <option value="lines">线稿优先（保留黑描边）</option>
             <option value="dominant">主色优先</option>
           </select>
           <label class="mb-1 block text-xs text-[var(--surface-text-muted)]" for="maxColors">
@@ -1075,7 +1145,7 @@ onBeforeUnmount(() => {
           <h2 class="m-0 mb-2 text-sm font-semibold">画布显示</h2>
           <label class="mb-2 flex items-center gap-2 text-sm">
             <input v-model="settings.canvasView.showOutline" type="checkbox" />
-            描边（格子边界更清晰）
+            黑色描边（画布与 PNG / PDF 同步）
           </label>
           <label class="mb-2 flex items-center gap-2 text-sm">
             <input v-model="settings.canvasView.showCodes" type="checkbox" />
@@ -1085,18 +1155,6 @@ onBeforeUnmount(() => {
             <input v-model="settings.canvasView.mirrorPreview" type="checkbox" />
             镜像预览（胶带法对照）
           </label>
-          <label class="mb-1 block text-xs text-[var(--surface-text-muted)]" for="majorGrid">
-            粗辅助线间隔（格）
-          </label>
-          <select
-            id="majorGrid"
-            v-model.number="settings.canvasView.majorGridEvery"
-            class="w-full rounded-[var(--radius-control)] border border-[var(--surface-border)] bg-[var(--surface-base)] px-2 py-1.5 text-sm"
-          >
-            <option :value="10">每 10 格</option>
-            <option :value="29">每 29 格（标准底板）</option>
-            <option :value="52">每 52 格（大板）</option>
-          </select>
         </section>
 
         <section>
@@ -1195,7 +1253,6 @@ onBeforeUnmount(() => {
           :show-outline="settings.canvasView.showOutline"
           :mirrored="settings.canvasView.mirrorPreview"
           :show-codes="settings.canvasView.showCodes"
-          :major-grid-every="settings.canvasView.majorGridEvery"
           @hover="hoverCell = $event"
           @paint="onCanvasPaint"
         />
@@ -1371,6 +1428,18 @@ onBeforeUnmount(() => {
       :image="pendingStyle"
       @skip="onStyleSkip"
       @picked="onStylePicked"
+    />
+
+    <ApiSettingsDialog v-if="apiOpen" @close="apiOpen = false; refreshApiStatus()" />
+
+    <IronPreviewDialog
+      v-if="ironOpen && pattern.grid"
+      :grid="pattern.grid"
+      :cols="pattern.cols"
+      :rows="pattern.rows"
+      :colors="pattern.colors"
+      :meta-label="`${exportMeta.sizeLabel} · ${exportMeta.beadSizeLabel}`"
+      @close="ironOpen = false"
     />
   </div>
 </template>

@@ -1,5 +1,14 @@
-import { contrastTextColor, hexToRgb, type Bom } from '@aipindou/core';
+import { hexToRgb, type Bom } from '@aipindou/core';
 import type { PaletteColor } from '@aipindou/registry';
+import {
+  CODE_GOLD_DARK,
+  GRID_HALF_STEP,
+  GRID_MAJOR_STEP,
+  GRID_PINK_HALF,
+  GRID_PINK_MAJOR,
+  GRID_THIN_COLOR,
+  codeTextColor,
+} from '../patternStyle.js';
 import { downloadBlob, stampFilename } from './download.js';
 import {
   axisGutterPx,
@@ -30,11 +39,28 @@ export interface PngExportInput {
   /** 物理豆径 mm，用于 1cm 校准条 */
   beadWidthMm?: number;
   mirrored?: boolean;
+  /** 与画布一致：仅给实际占用的格子画纯黑描边 */
+  showOutline?: boolean;
+  /** 渲染分辨率倍数，默认 2 倍（文字与线条更锐利） */
+  pixelRatio?: number;
   basename?: string;
 }
 
 const EMPTY = 0;
 const DISCLAIMER = '屏幕色与实物豆有色差，下单请以商家色卡为准。仅供个人制作。';
+
+/** 导出默认按逻辑尺寸的 2 倍像素渲染，放大后线条与文字依然锐利 */
+export const EXPORT_PIXEL_RATIO = 2;
+/** 画布面积上限，兼容 iOS Safari 的画布尺寸限制（4096×4096≈16.7M 像素） */
+const MAX_CANVAS_AREA = 16_777_216;
+
+function resolvePixelRatio(logicalW: number, logicalH: number, requested: number): number {
+  let ratio = Math.max(1, requested);
+  while (ratio > 1 && logicalW * logicalH * ratio * ratio > MAX_CANVAS_AREA) {
+    ratio -= 1;
+  }
+  return ratio;
+}
 
 /** 把图纸渲染成离屏画布（含页眉、图例、免责） */
 export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
@@ -49,6 +75,7 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
     paletteVersion,
     beadSizeLabel,
     mirrored = false,
+    showOutline = false,
     beadWidthMm = 2.6,
   } = input;
 
@@ -70,16 +97,22 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
   const axisGutter = axisGutterPx(cellPx, Math.max(cols, rows));
   const axisStep = axisLabelStep(cellPx);
 
-  const canvas = document.createElement('canvas');
-  canvas.width = pad * 2 + axisGutter * 2 + Math.max(gridW, legendCols * 220);
-  canvas.height =
+  const logicalW = pad * 2 + axisGutter * 2 + Math.max(gridW, legendCols * 220);
+  const logicalH =
     pad + headerH + axisGutter * 2 + gridH + 24 + legendH + footerH + pad;
+  const ratio = resolvePixelRatio(logicalW, logicalH, input.pixelRatio ?? EXPORT_PIXEL_RATIO);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(logicalW * ratio);
+  canvas.height = Math.round(logicalH * ratio);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('无法创建导出画布');
+  // 后续所有绘制都按逻辑坐标书写，由变换统一放大到实际像素
+  ctx.scale(ratio, ratio);
 
   // 白底：打印友好
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, logicalW, logicalH);
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -96,7 +129,7 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
   drawPaletteBadge(
     ctx,
     paletteVersion,
-    canvas.width - pad,
+    logicalW - pad,
     pad,
     mirrored,
     pad + specW + 20,
@@ -123,8 +156,8 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
       const x = originX + c * cellPx;
       const y = originY + r * cellPx;
       if (value === EMPTY) {
-        // 空格画浅棋盘，便于对格
-        ctx.fillStyle = (c + r) % 2 === 0 ? '#f3f3f3' : '#eaeaea';
+        // 空格保持纯白，配合浅色网格整体更干净
+        ctx.fillStyle = '#ffffff';
         ctx.fillRect(x, y, cellPx, cellPx);
         continue;
       }
@@ -139,8 +172,8 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
     }
   }
 
-  // 网格线
-  ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+  // 细网格：浅灰细线，缩小看不会把色块压脏
+  ctx.strokeStyle = GRID_THIN_COLOR;
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let c = 0; c <= cols; c++) {
@@ -155,22 +188,60 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
   }
   ctx.stroke();
 
-  // 底板粗线（29）。编号改走四边轴号，避免盖住格内色号
-  const major = 29;
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 2;
+  // 描边仅围绕有豆的格子绘制，不给空白区加黑框；放在网格之后，保证黑边不被浅网格冲淡。
+  if (showOutline) {
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const srcC = mirrored ? cols - 1 - c : c;
+        if (grid[r * cols + srcC] === EMPTY) continue;
+        const x = originX + c * cellPx;
+        const y = originY + r * cellPx;
+        ctx.strokeRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
+      }
+    }
+  }
+
+  // 粉色辅助网格：每 10 格实线、每 5 格虚线，叠在色块之上，缩小看成片时更易数格
+  ctx.save();
+  ctx.strokeStyle = GRID_PINK_HALF;
+  ctx.lineWidth = Math.max(1, cellPx * 0.08);
+  ctx.setLineDash([
+    Math.max(3, Math.round(cellPx * 0.55)),
+    Math.max(2, Math.round(cellPx * 0.3)),
+  ]);
   ctx.beginPath();
-  for (let c = 0; c <= cols; c += major) {
+  for (let c = GRID_HALF_STEP; c < cols; c += GRID_HALF_STEP) {
+    if (c % GRID_MAJOR_STEP === 0) continue;
     const x = originX + c * cellPx + 0.5;
     ctx.moveTo(x, originY);
     ctx.lineTo(x, originY + gridH);
   }
-  for (let r = 0; r <= rows; r += major) {
+  for (let r = GRID_HALF_STEP; r < rows; r += GRID_HALF_STEP) {
+    if (r % GRID_MAJOR_STEP === 0) continue;
     const y = originY + r * cellPx + 0.5;
     ctx.moveTo(originX, y);
     ctx.lineTo(originX + gridW, y);
   }
   ctx.stroke();
+
+  ctx.setLineDash([]);
+  ctx.strokeStyle = GRID_PINK_MAJOR;
+  ctx.lineWidth = Math.max(1.5, cellPx * 0.11);
+  ctx.beginPath();
+  for (let c = GRID_MAJOR_STEP; c < cols; c += GRID_MAJOR_STEP) {
+    const x = originX + c * cellPx + 0.5;
+    ctx.moveTo(x, originY);
+    ctx.lineTo(x, originY + gridH);
+  }
+  for (let r = GRID_MAJOR_STEP; r < rows; r += GRID_MAJOR_STEP) {
+    const y = originY + r * cellPx + 0.5;
+    ctx.moveTo(originX, y);
+    ctx.lineTo(originX + gridW, y);
+  }
+  ctx.stroke();
+  ctx.restore();
 
   drawAxes(ctx, {
     originX,
@@ -192,8 +263,8 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
         if (value === EMPTY) continue;
         const color = colors[value - 1]!;
         const rgb = hexToRgb(color.hex);
-        ctx.fillStyle = showFill ? contrastTextColor(rgb) : '#111111';
-        ctx.font = `bold ${codeFontPx(cellPx, color.code.length)}px ui-monospace, Consolas, monospace`;
+        ctx.fillStyle = showFill ? codeTextColor(rgb) : CODE_GOLD_DARK;
+        ctx.font = `300 ${codeFontPx(cellPx, color.code.length)}px ui-monospace, Consolas, monospace`;
         ctx.fillText(
           color.code,
           originX + (c + 0.5) * cellPx,
@@ -215,7 +286,7 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
     legendY,
   );
 
-  const colW = Math.floor((canvas.width - pad * 2) / legendCols);
+  const colW = Math.floor((logicalW - pad * 2) / legendCols);
   bom.entries.forEach((entry, i) => {
     const col = i % legendCols;
     const row = Math.floor(i / legendCols);
@@ -236,8 +307,10 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
 
   ctx.fillStyle = '#555555';
   ctx.font = '13px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText(DISCLAIMER, pad, canvas.height - pad);
+  ctx.fillText(DISCLAIMER, pad, logicalH - pad);
 
+  // 供 PDF 导出读取实际渲染倍率，追加的提示条按同倍率缩放
+  canvas.dataset.pixelRatio = String(ratio);
   return canvas;
 }
 

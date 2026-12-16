@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import type { Palette } from '@aipindou/registry';
 import { generate } from './generate.js';
 import { EMPTY_CELL } from './pipeline/match.js';
+import { looksLikeLineArt, sampleCells } from './pipeline/sample.js';
+import { linearToSrgb } from './color/convert.js';
 import type { SourceImage } from './pipeline/resample.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -174,5 +176,129 @@ describe('生成管线端到端', () => {
 
     expect(report.averageDeltaE).toBeGreaterThanOrEqual(0);
     expect(report.maxDeltaE).toBeGreaterThanOrEqual(report.averageDeltaE);
+  });
+
+  it('线稿优先模式保住黑描边，不被抗锯齿稀释成灰色', () => {
+    // 模拟 AI Q 版图：白底 + 平涂红块 + 4px 黑描边，描边两侧各 2px 抗锯齿灰带。
+    // 背景加轻微噪声把颜色数推过像素画判定阈值，让 auto 走线稿分支。
+    const img = makeImage(128, 128, (x, y) => {
+      const inSquare = x >= 24 && x < 104 && y >= 24 && y < 104;
+      const nearEdge =
+        inSquare &&
+        (x < 30 || x >= 98 || y < 30 || y >= 98);
+      const outline =
+        (x >= 24 && x < 28) || (x >= 100 && x < 104) ||
+        (y >= 24 && y < 28) || (y >= 100 && y < 104);
+      if (outline) return [10, 10, 12, 255];
+      if (nearEdge) return [150, 150, 152, 255];
+      if (inSquare) return [220, 60, 60, 255];
+      return [250 + (x % 4), 250 + (y % 4), 252 + ((x * y) % 3), 255];
+    });
+
+    const blackCells = (mode: 'smooth' | 'lines' | 'auto') => {
+      const { pattern } = generate(img, MARD, {
+        cols: 32,
+        rows: 32,
+        sampleMode: mode,
+        denoise: { minRegionSize: 0, minColorCount: 0 },
+      });
+      let black = 0;
+      for (let i = 0; i < pattern.grid.length; i++) {
+        const v = pattern.grid[i]!;
+        if (v === EMPTY_CELL) continue;
+        if (pattern.palette[v - 1]!.lab[0] < 25) black++;
+      }
+      return black;
+    };
+
+    // 描边周长约 4×76px，32 格制式下应命中数十格近黑色
+    expect(blackCells('lines')).toBeGreaterThan(30);
+    // 自动识别优先保留插画轮廓，即使这张图颜色数足够少、也符合像素画判定
+    expect(blackCells('auto')).toBeGreaterThan(30);
+    // smooth 把黑线平均成灰，近黑格数显著更少——这正是修复的 bug
+    expect(blackCells('smooth')).toBeLessThan(blackCells('lines') / 2);
+  });
+
+  it('线稿模式不把成片深色区域（深棕头发类）压成中性灰', () => {
+    // 左半：白底 + 横向黑线（应保黑）；右半：深棕大块 + 亮棕发丝（应保暖棕）
+    const img = makeImage(128, 128, (x, y) => {
+      if (x < 64) return y % 16 < 3 ? [10, 10, 12, 255] : [250, 250, 250, 255];
+      const streak = (x * 7 + y * 13) % 23 < 4;
+      return streak ? [150, 85, 40, 255] : [62, 40, 26, 255];
+    });
+
+    const samples = sampleCells(img, 32, 32, 'lines');
+    const srgbAt = (idx: number): number[] => [
+      linearToSrgb(samples.rgb[idx * 3]!),
+      linearToSrgb(samples.rgb[idx * 3 + 1]!),
+      linearToSrgb(samples.rgb[idx * 3 + 2]!),
+    ];
+
+    // 白底黑线格：输出应是被压回的近黑（且仍偏暖，不是中性灰白）
+    const lineCell = srgbAt(8 * 32 + 4);
+    expect(Math.max(...lineCell)).toBeLessThan(70);
+
+    // 深棕区中心格：必须保持 r 明显大于 b 的暖棕色，不能被墨线均值中性化
+    const hairCell = srgbAt(16 * 32 + 24);
+    expect(hairCell[0]!).toBeGreaterThan(hairCell[2]! + 15);
+  });
+
+  it('auto 能把黑描边平涂插画路由到线稿优先', () => {
+    const cartoon = makeImage(128, 128, (x, y) => {
+      const outline =
+        (x >= 24 && x < 28 && y >= 24 && y < 104) ||
+        (x >= 100 && x < 104 && y >= 24 && y < 104) ||
+        (y >= 24 && y < 28 && x >= 24 && x < 104) ||
+        (y >= 100 && y < 104 && x >= 24 && x < 104);
+      if (outline) return [10, 10, 12, 255];
+      if (x > 28 && x < 100 && y > 28 && y < 100) return [220, 60, 60, 255];
+      return [250 + (x % 4), 250 + (y % 4), 252 + ((x * y) % 3), 255];
+    });
+    expect(looksLikeLineArt(cartoon)).toBe(true);
+
+    // 平滑渐变照片：没有成片墨线，不该误判
+    const photo = makeImage(128, 128, (x, y) => [
+      (x * 2) % 256,
+      (y * 2) % 256,
+      (x + y) % 256,
+      255,
+    ]);
+    expect(looksLikeLineArt(photo)).toBe(false);
+
+    // 成片深蓝不是轮廓墨线，避免误把常规双色像素画改走线稿采样。
+    const darkColorBlock = makeImage(32, 32, (x) =>
+      x < 16 ? [220, 30, 40, 255] : [30, 60, 120, 255],
+    );
+    expect(looksLikeLineArt(darkColorBlock)).toBe(false);
+  });
+
+  it('大暗部角色（深色头发/衣裤）仍能识别为线稿，且轮廓映射成黑豆', () => {
+    // 模拟用户上传的 Q 版图：白底 + 平涂肤色 + 近一半面积的深棕头发，
+    // 外轮廓是 4px 近黑描边。暗部占比很高，但不能因此放弃线稿采样。
+    const img = makeImage(128, 128, (x, y) => {
+      const inOuter = x >= 12 && x < 116 && y >= 12 && y < 116;
+      if (!inOuter) return [252, 252, 252, 255];
+      const outline = x < 16 || x >= 112 || y < 16 || y >= 112;
+      if (outline) return [22, 16, 14, 255];
+      // 大片深棕头发
+      if (x >= 50 && y < 100) return [58, 40, 30, 255];
+      return [250, 220, 200, 255];
+    });
+
+    expect(looksLikeLineArt(img)).toBe(true);
+
+    const { pattern } = generate(img, MARD, {
+      cols: 32,
+      rows: 32,
+      sampleMode: 'auto',
+      denoise: { minRegionSize: 0, minColorCount: 0 },
+    });
+    let black = 0;
+    for (let i = 0; i < pattern.grid.length; i++) {
+      const v = pattern.grid[i]!;
+      if (v === EMPTY_CELL) continue;
+      if (pattern.palette[v - 1]!.lab[0] < 25) black++;
+    }
+    expect(black).toBeGreaterThan(20);
   });
 });

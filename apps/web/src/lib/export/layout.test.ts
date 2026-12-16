@@ -32,9 +32,9 @@ describe('shouldDrawCellCodes', () => {
 });
 
 describe('codeFontPx', () => {
-  it('三字符色号约占格子一半，明显大于旧的 7px', () => {
-    expect(codeFontPx(28, 3)).toBeGreaterThanOrEqual(14);
-    expect(codeFontPx(18, 3)).toBeGreaterThanOrEqual(9);
+  it('三字符色号约占格子四成，留出呼吸空间不显挤', () => {
+    expect(codeFontPx(28, 3)).toBeGreaterThanOrEqual(11);
+    expect(codeFontPx(18, 3)).toBeGreaterThanOrEqual(7);
   });
 
   it('四字符色号略缩小以免溢出', () => {

@@ -9,7 +9,6 @@ const props = defineProps<{
   rows: number;
   colors: PaletteColor[];
   highlightValue?: number;
-  majorGridEvery?: number;
   /** pan = 拖动画布；paint = 点击/拖动写格子 */
   interaction?: 'pan' | 'paint';
   craftCells?: Uint8Array | null;
@@ -43,9 +42,6 @@ function scheduleRender() {
     renderer.value?.render(viewport.value, {
       ...(props.highlightValue !== undefined
         ? { highlightValue: props.highlightValue }
-        : {}),
-      ...(props.majorGridEvery !== undefined
-        ? { majorGridEvery: props.majorGridEvery }
         : {}),
       ...(props.showOutline ? { showOutline: true } : {}),
       ...(props.mirrored ? { mirrored: true } : {}),
@@ -223,7 +219,6 @@ watch(
 watch(
   () => [
     props.highlightValue,
-    props.majorGridEvery,
     props.showOutline,
     props.mirrored,
     props.showCodes,

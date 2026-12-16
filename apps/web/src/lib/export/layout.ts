@@ -27,8 +27,8 @@ export function shouldDrawCellCodes(showCodes: boolean, _cellPx: number): boolea
 }
 
 export function codeFontPx(cellPx: number, codeLength = 3): number {
-  const ratio = codeLength >= 4 ? 0.42 : 0.55;
-  return Math.max(8, Math.floor(cellPx * ratio));
+  const ratio = codeLength >= 4 ? 0.34 : 0.42;
+  return Math.max(6, Math.floor(cellPx * ratio));
 }
 
 /**

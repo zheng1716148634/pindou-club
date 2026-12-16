@@ -56,6 +56,11 @@ export default defineConfig({
 
   output: 'static',
 
+  // 关闭底部 Astro 开发工具栏（仅影响本地开发，生产构建本就不包含）
+  devToolbar: {
+    enabled: false,
+  },
+
   // 中文是主语言，放在根路径；英文走 /en/ 前缀。
   i18n: {
     defaultLocale: 'zh',

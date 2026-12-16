@@ -1,5 +1,13 @@
-import { contrastTextColor, hexToRgb } from '@aipindou/core';
+import { hexToRgb } from '@aipindou/core';
 import type { PaletteColor } from '@aipindou/registry';
+import {
+  GRID_HALF_STEP,
+  GRID_MAJOR_STEP,
+  GRID_PINK_HALF,
+  GRID_PINK_MAJOR,
+  GRID_THIN_COLOR,
+  codeTextColor,
+} from '../patternStyle.js';
 
 /**
  * 图纸渲染器。
@@ -29,8 +37,6 @@ export interface RenderOptions {
   highlightValue?: number;
   /** 是否显示色号文字 */
   showCodes?: boolean;
-  /** 每隔多少格画一条粗分隔线。对应底板尺寸，默认 29。 */
-  majorGridEvery?: number;
   /** 水平镜像预览（胶带法对照） */
   mirrored?: boolean;
   /** 每格描边，打印对照更清晰 */
@@ -83,7 +89,7 @@ export class PatternRenderer {
     this.cols = cols;
     this.rows = rows;
     this.colors = colors;
-    this.textColors = colors.map((c) => contrastTextColor(hexToRgb(c.hex)));
+    this.textColors = colors.map((c) => codeTextColor(hexToRgb(c.hex)));
     this.buildBlockLayer();
   }
 
@@ -214,7 +220,7 @@ export class PatternRenderer {
     }
 
     if (level !== 'blocks') {
-      this.drawGrid(viewport, level, startCol, endCol, startRow, endRow, options, mirrored);
+      this.drawGrid(viewport, level, startCol, endCol, startRow, endRow, mirrored);
     }
 
     if (level === 'codes' && options.showCodes !== false) {
@@ -235,16 +241,15 @@ export class PatternRenderer {
     endCol: number,
     startRow: number,
     endRow: number,
-    options: RenderOptions,
     mirrored: boolean,
   ) {
     const { ctx } = this;
     const { scale, offsetX, offsetY } = viewport;
-    const major = options.majorGridEvery ?? 29;
+    const px = 1 / this.dpr;
 
-    // 细网格
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.18)';
-    ctx.lineWidth = 1 / this.dpr;
+    // 细网格：浅灰细线，与导出图一致
+    ctx.strokeStyle = GRID_THIN_COLOR;
+    ctx.lineWidth = px;
     ctx.beginPath();
     for (let c = startCol; c <= endCol; c++) {
       const x = Math.round(this.cellX(c, scale, offsetX, mirrored)) + 0.5 / this.dpr;
@@ -260,23 +265,44 @@ export class PatternRenderer {
 
     if (level === 'grid') return;
 
-    // 粗分隔线：对应底板边界，是用户分板拼接时的关键参照
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.lineWidth = 2 / this.dpr;
+    // 粉色辅助网格：每 10 格实线、每 5 格虚线，与导出图保持一致
+    ctx.save();
+    ctx.strokeStyle = GRID_PINK_HALF;
+    ctx.lineWidth = Math.max(px, scale * 0.07);
+    ctx.setLineDash([Math.max(3, scale * 0.55), Math.max(2, scale * 0.3)]);
     ctx.beginPath();
     for (let c = startCol; c <= endCol; c++) {
-      if (c % major !== 0) continue;
+      if (c % GRID_HALF_STEP !== 0 || c % GRID_MAJOR_STEP === 0) continue;
+      const x = Math.round(this.cellX(c, scale, offsetX, mirrored)) + 0.5 / this.dpr;
+      ctx.moveTo(x, offsetY + startRow * scale);
+      ctx.lineTo(x, offsetY + endRow * scale);
+    }
+    for (let r = startRow; r <= endRow; r++) {
+      if (r % GRID_HALF_STEP !== 0 || r % GRID_MAJOR_STEP === 0) continue;
+      const y = Math.round(offsetY + r * scale) + 0.5 / this.dpr;
+      ctx.moveTo(offsetX + startCol * scale, y);
+      ctx.lineTo(offsetX + endCol * scale, y);
+    }
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.strokeStyle = GRID_PINK_MAJOR;
+    ctx.lineWidth = Math.max(1.5 * px, scale * 0.11);
+    ctx.beginPath();
+    for (let c = startCol; c <= endCol; c++) {
+      if (c % GRID_MAJOR_STEP !== 0) continue;
       const x = Math.round(this.cellX(c, scale, offsetX, mirrored)) + 0.5 / this.dpr;
       ctx.moveTo(x, offsetY);
       ctx.lineTo(x, offsetY + this.rows * scale);
     }
     for (let r = startRow; r <= endRow; r++) {
-      if (r % major !== 0) continue;
+      if (r % GRID_MAJOR_STEP !== 0) continue;
       const y = Math.round(offsetY + r * scale) + 0.5 / this.dpr;
       ctx.moveTo(offsetX, y);
       ctx.lineTo(offsetX + this.cols * scale, y);
     }
     ctx.stroke();
+    ctx.restore();
   }
 
   private drawCodes(
@@ -293,7 +319,8 @@ export class PatternRenderer {
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `bold ${Math.max(8, Math.floor(scale * 0.52))}px ui-monospace, Consolas, monospace`;
+    // 字号收小、字重减轻，避免缩小观看时色号连成一片噪点
+    ctx.font = `300 ${Math.max(4, Math.floor(scale * 0.4))}px ui-monospace, Consolas, monospace`;
 
     for (let r = startRow; r < endRow; r++) {
       for (let c = startCol; c < endCol; c++) {
@@ -321,14 +348,24 @@ export class PatternRenderer {
     const { ctx, grid, cols } = this;
     if (!grid) return;
     const { scale, offsetX, offsetY } = viewport;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.lineWidth = Math.max(0.5, scale * 0.06);
+    // 硬边纯黑，不用半透明——半透明黑叠在彩色格子上会发灰
+    ctx.strokeStyle = '#000000';
+    // 至少占一个设备像素，并把轮廓中心吸附到设备像素中心；
+    // 低于 1 个物理像素的描边虽然颜色值是黑色，抗锯齿后看起来却会发灰。
+    if (scale < 3) return;
+    ctx.lineWidth = Math.max(1 / this.dpr, scale * 0.06);
     for (let r = startRow; r < endRow; r++) {
       for (let c = startCol; c < endCol; c++) {
         if (grid[r * cols + c] === EMPTY) continue;
-        const x = this.cellX(c, scale, offsetX, mirrored);
-        const y = offsetY + r * scale;
-        ctx.strokeRect(x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, scale - ctx.lineWidth, scale - ctx.lineWidth);
+        const x = Math.round(this.cellX(c, scale, offsetX, mirrored) * this.dpr) / this.dpr;
+        const y = Math.round((offsetY + r * scale) * this.dpr) / this.dpr;
+        const inset = ctx.lineWidth / 2;
+        ctx.strokeRect(
+          x + inset,
+          y + inset,
+          Math.max(0, scale - ctx.lineWidth),
+          Math.max(0, scale - ctx.lineWidth),
+        );
       }
     }
   }

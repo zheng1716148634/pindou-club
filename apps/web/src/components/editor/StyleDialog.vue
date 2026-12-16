@@ -19,6 +19,8 @@ const styleId = ref<StyleId>('chibi');
 const error = ref('');
 const sourceUrl = ref('');
 const results = ref<{ url: string; blob: Blob }[]>([]);
+/** 非空时显示候选图的大图预览层 */
+const previewUrl = ref('');
 
 /** 请求令牌：用户中途取消或换风格时，丢弃旧请求的结果 */
 let token = 0;
@@ -28,6 +30,7 @@ const styleLabel = computed(
 );
 
 function clearResults() {
+  previewUrl.value = '';
   for (const r of results.value) URL.revokeObjectURL(r.url);
   results.value = [];
 }
@@ -68,8 +71,20 @@ async function generate(style: StyleId) {
 
 function backToChoose() {
   token++;
+  previewUrl.value = '';
   step.value = 'choose';
   error.value = '';
+}
+
+function downloadResult(index: number) {
+  const item = results.value[index];
+  if (!item) return;
+  const a = document.createElement('a');
+  a.href = item.url;
+  a.download = `拼豆风格化-${styleLabel.value || styleId.value}-${index + 1}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 </script>
 
@@ -155,25 +170,45 @@ function backToChoose() {
           「{{ styleLabel }}」生成了 {{ results.length }} 张，选一张转成图纸：
         </p>
         <div class="grid grid-cols-2 gap-3">
-          <button
+          <div
             v-for="(item, index) in results"
             :key="item.url"
-            type="button"
-            class="group relative overflow-hidden rounded-[var(--radius-control)] border border-[var(--surface-border)] transition hover:border-brand-500"
-            @click="emit('picked', item.blob)"
+            class="min-w-0"
           >
-            <img
-              :src="item.url"
-              :alt="`候选 ${index + 1}`"
-              class="block w-full"
-              loading="lazy"
-            />
-            <span
-              class="absolute inset-x-0 bottom-0 bg-brand-500 py-1 text-center text-xs text-white opacity-0 transition group-hover:opacity-100"
+            <button
+              type="button"
+              class="group relative block w-full overflow-hidden rounded-[var(--radius-control)] border border-[var(--surface-border)] transition hover:border-brand-500"
+              @click="emit('picked', item.blob)"
             >
-              用这张
-            </span>
-          </button>
+              <img
+                :src="item.url"
+                :alt="`候选 ${index + 1}`"
+                class="block w-full"
+                loading="lazy"
+              />
+              <span
+                class="absolute inset-x-0 bottom-0 bg-brand-500 py-1 text-center text-xs text-white opacity-0 transition group-hover:opacity-100"
+              >
+                用这张
+              </span>
+            </button>
+            <div class="mt-2 flex gap-2">
+              <button
+                type="button"
+                class="flex-1 rounded-[var(--radius-control)] bg-[var(--color-info)] px-2 py-2 text-xs font-semibold text-white transition hover:opacity-85"
+                @click="previewUrl = item.url"
+              >
+                预览大图
+              </button>
+              <button
+                type="button"
+                class="flex-1 rounded-[var(--radius-control)] bg-[var(--color-success)] px-2 py-2 text-xs font-semibold text-white transition hover:opacity-85"
+                @click="downloadResult(index)"
+              >
+                下载
+              </button>
+            </div>
+          </div>
         </div>
         <div class="mt-4 flex flex-wrap gap-2">
           <button
@@ -198,6 +233,27 @@ function backToChoose() {
             用原图直接生成
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- 大图预览：只能通过关闭按钮退出，避免误触丢预览 -->
+    <div
+      v-if="previewUrl"
+      class="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4"
+    >
+      <div class="relative">
+        <img
+          :src="previewUrl"
+          alt="候选图大图预览"
+          class="max-h-[85vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
+        />
+        <button
+          type="button"
+          class="absolute right-2 top-2 rounded-full bg-black/60 px-3 py-1.5 text-sm text-white backdrop-blur hover:bg-black/80"
+          @click="previewUrl = ''"
+        >
+          关闭
+        </button>
       </div>
     </div>
   </div>
