@@ -8,10 +8,10 @@ import type { Dictionary } from './zh.js';
  */
 export const en: Dictionary = {
   site: {
-    name: 'Pindou Club',
-    tagline: 'Turn any image into a fuse bead pattern you can actually build',
+    name: '豆豆，豆豆飞',
+    tagline: 'Turn any image into a pattern you can actually follow',
     description:
-      'Free online fuse bead pattern generator. Convert images into bead grids with real colour codes. Supports MARD 221, COCO, Perler, Hama and 2.6mm / 5mm bead sizes, with printable charts and per-bag shopping lists.',
+      'Free online pattern generator. Convert images into pixel grids with real colour codes. Supports a range of colour charts and 2.6mm / 5mm sizes, with printable charts and per-bag shopping lists.',
   },
   nav: {
     editor: 'Create',
@@ -31,9 +31,9 @@ export const en: Dictionary = {
       'Everything runs in your browser. Your image is never sent to a server.',
   },
   palette: {
-    title: 'Fuse bead colour charts',
+    title: 'Colour charts',
     description:
-      'Complete colour codes and values for MARD 221 / 291, COCO 291, Artkal, Perler, Hama and more, annotated with data sources and confidence levels.',
+      'Complete colour codes and values for a range of colour charts, annotated with data sources and confidence levels.',
     colorCount: 'Colours',
     version: 'Chart version',
     dataQuality: 'Data confidence',

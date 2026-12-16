@@ -36,7 +36,7 @@ export async function downloadPatternPdf(input: PdfExportInput): Promise<void> {
   const canvas = renderPatternCanvas({
     ...input,
     cellPx,
-    title: input.title ?? '拼豆俱乐部图纸',
+    title: input.title ?? '豆豆，豆豆飞图纸',
   });
 
   // 在画布底部追加打印校准提示条（按导出画布的实际倍率同步放大）

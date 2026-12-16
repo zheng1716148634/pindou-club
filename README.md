@@ -1,4 +1,4 @@
-# 拼豆俱乐部 · PindouClub
+# 豆豆，豆豆飞
 
 > 把图片变成能照着摆的拼豆图纸 —— 纯浏览器运行，无需登录，图片不上传服务器。
 
@@ -11,7 +11,7 @@
 ## 界面预览
 
 <p align="center">
-  <img src="assets/screenshot-home.png" alt="拼豆俱乐部首页" width="720" />
+  <img src="assets/screenshot-home.png" alt="豆豆，豆豆飞首页" width="720" />
   <br />
   <sub>首页 — 上传图片即可生成，计算全在浏览器本地完成</sub>
 </p>

@@ -1,7 +1,7 @@
 {
-  "name": "拼豆俱乐部",
-  "short_name": "拼豆俱乐部",
-  "description": "把图片变成能照着摆的拼豆图纸",
+  "name": "豆豆，豆豆飞",
+  "short_name": "豆豆，豆豆飞",
+  "description": "把图片变成能照着摆的图纸",
   "start_url": "./editor/",
   "scope": "./",
   "display": "standalone",

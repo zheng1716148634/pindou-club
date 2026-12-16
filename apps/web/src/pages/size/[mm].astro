@@ -17,7 +17,7 @@ if (!mm || !(mm in BEAD_UNITS)) throw new Error(`未知豆径：${mm}`);
 
 const unitId = mm as BeadUnitId;
 const unit = BEAD_UNITS[unitId];
-const title = `${unit.label}拼豆规格说明`;
+const title = `${unit.label}规格说明`;
 const description = `${unit.label}（直径 ${unit.widthMm}mm）的格数、成品厘米与底板数换算，方便下单前估算材料。`;
 
 const samples = SIZE_PRESETS.map((p) =>

@@ -21,7 +21,7 @@ const palette = await loadPalette(id);
 if (!meta) throw new Error(`未知色卡：${id}`);
 
 const title = `${palette.brand} ${palette.version} 色号大全`;
-const description = `${palette.brand} 完整 ${palette.colors.length} 个色号与色值，含数据来源与可信度标注。可用于拼豆图纸配色与实体店对色。`;
+const description = `${palette.brand} 完整 ${palette.colors.length} 个色号与色值，含数据来源与可信度标注。可用于图纸配色与实体店对色。`;
 
 const structuredData = {
   '@context': 'https://schema.org',

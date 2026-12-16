@@ -11,7 +11,7 @@
  * 改策略时必须同步改 CACHE 版本号，activate 会清掉旧缓存。
  */
 
-const CACHE = 'pindou-club-shell-v3';
+const CACHE = 'doudoufei-shell-v4';
 // 相对 SW 自身位置解析，兼容 / 与子路径部署
 const BASE = new URL('./', self.location.href).pathname;
 const PRECACHE = [

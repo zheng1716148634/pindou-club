@@ -11,9 +11,9 @@ export function getStaticPaths() {
 const { topic } = Astro.params;
 if (topic !== 'start') throw new Error(`未知教程：${topic}`);
 
-const title = '拼豆图纸入门：上传到摆豆';
+const title = '图纸入门：上传到摆豆';
 const description =
-  '拼豆俱乐部免费教程：上传图片、调整参数、导出 PNG/PDF/CSV，并用摆豆模式按色号完成拼接。';
+  '豆豆，豆豆飞免费教程：上传图片、调整参数、导出 PNG/PDF/CSV，并用摆豆模式按色号完成拼接。';
 
 const steps = [
   {
