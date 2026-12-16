@@ -12,6 +12,7 @@ import { removeBackground, DEFAULT_BG_TOLERANCE } from './pipeline/background.js
 import {
   DEFAULT_DENOISE,
   mergeRareColors,
+  mergeSimilarColors,
   removeSmallRegions,
   type DenoiseOptions,
 } from './pipeline/denoise.js';
@@ -65,6 +66,8 @@ export interface GenerateReport {
   denoisedCells: number;
   /** 被并掉的碎色号数 */
   mergedRareColors: number;
+  /** 被并掉的近似色号数（ΔE ≤ 阈值，肉眼几乎相同） */
+  mergedSimilarColors: number;
   /** 因不可替代而保留的碎色号 */
   keptRareColors: string[];
   /** 限色移除的色号 */
@@ -136,7 +139,10 @@ export function generate(
     ? limitColors(grid, colors, options.maxColors)
     : { removed: [], maxDeltaE: 0 };
 
-  // 7. 重新压缩调色板。前面几步会让部分色号彻底消失，
+  // 7. 近似色合并：不同色号但肉眼几乎同色的一律归一，消除平涂区的色点噪声
+  const similar = mergeSimilarColors(grid, colors);
+
+  // 8. 重新压缩调色板。前面几步会让部分色号彻底消失，
   //    不重压的话图例里会出现用量为 0 的行。
   colors = compact(grid, colors);
 
@@ -156,6 +162,7 @@ export function generate(
       maxDeltaE: Number(maxDelta.toFixed(2)),
       denoisedCells,
       mergedRareColors: rare.mergedColors,
+      mergedSimilarColors: similar.mergedColors,
       keptRareColors: rare.keptRare,
       limitRemoved: limit.removed,
       backgroundCleared,

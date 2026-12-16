@@ -219,6 +219,33 @@ describe('生成管线端到端', () => {
     expect(blackCells('smooth')).toBeLessThan(blackCells('lines') / 2);
   });
 
+  it('跨格边界的细描边被细化成 1 格宽，而不是胀成 2 格粗', () => {
+    // 40×40 格、每格 10px：8px 竖线恰好跨在两列中间（各占 4px）。
+    // 不做细化时两列都会判定为墨线格，描边变成 2 格厚。
+    const img = makeImage(400, 400, (x) =>
+      x >= 6 && x < 14 ? [10, 10, 12, 255] : [250, 250, 250, 255],
+    );
+    const samples = sampleCells(img, 40, 40, 'lines');
+    let dark = 0;
+    let rowsWithLine = 0;
+    for (let gy = 0; gy < 40; gy++) {
+      let rowDark = 0;
+      for (let gx = 0; gx < 40; gx++) {
+        const idx = gy * 40 + gx;
+        const r = linearToSrgb(samples.rgb[idx * 3]!);
+        if (r < 70) {
+          rowDark++;
+          dark++;
+        }
+      }
+      if (rowDark > 0) rowsWithLine++;
+    }
+    // 内部行都保留墨线（不断裂），且平均每行只有 1 格厚
+    // （骨架细化会自然收掉粗线两端的 1 格）
+    expect(rowsWithLine).toBeGreaterThanOrEqual(38);
+    expect(dark).toBeLessThanOrEqual(48);
+  });
+
   it('线稿模式不把成片深色区域（深棕头发类）压成中性灰', () => {
     // 左半：白底 + 横向黑线（应保黑）；右半：深棕大块 + 亮棕发丝（应保暖棕）
     const img = makeImage(128, 128, (x, y) => {

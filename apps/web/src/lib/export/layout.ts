@@ -27,7 +27,8 @@ export function shouldDrawCellCodes(showCodes: boolean, _cellPx: number): boolea
 }
 
 export function codeFontPx(cellPx: number, codeLength = 3): number {
-  const ratio = codeLength >= 4 ? 0.34 : 0.42;
+  // 与画布预览一致：字号占格宽约四成；四字符缩小以免溢出
+  const ratio = codeLength >= 4 ? 0.32 : 0.4;
   return Math.max(6, Math.floor(cellPx * ratio));
 }
 
@@ -59,6 +60,36 @@ export function shouldLabelAxis(index1: number, last: number, step: number): boo
  */
 export function legendEntryLabel(code: string, beads: number, bags: number): string {
   return `${code} (${beads})  · ${bags}袋`;
+}
+
+/**
+ * 底部流式色卡条中单个条目的宽度（彩色 chip + 颗数）。
+ * 宽度用固定估算而非 measureText，保证排版高度可在创建画布前算完。
+ */
+export function legendItemWidth(code: string, beads: number): number {
+  const chipW = Math.max(24, code.length * 7 + 12);
+  const countW = Math.max(16, String(beads).length * 7 + 4);
+  return chipW + 5 + countW;
+}
+
+/** 流式色卡条按可用宽度换行，返回行数与该行条目分布 */
+export function flowLegendRows(
+  entries: { color: { code: string }; beads: number }[],
+  maxWidth: number,
+  gap: number,
+): number {
+  if (entries.length === 0) return 0;
+  let rows = 1;
+  let x = 0;
+  for (const entry of entries) {
+    const w = legendItemWidth(entry.color.code, entry.beads);
+    if (x > 0 && x + w > maxWidth) {
+      rows++;
+      x = 0;
+    }
+    x += w + gap;
+  }
+  return rows;
 }
 
 /** 图纸页眉的品牌名（不是水印，只在页眉出现一次） */

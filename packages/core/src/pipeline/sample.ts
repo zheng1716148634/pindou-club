@@ -166,8 +166,21 @@ function sampleDominant(
 /** sRGB 亮度低于此值的像素视为「描边墨线」 */
 const INK_LUMA_MAX = 110;
 
-/** 格内墨线像素占比达到此值时，才考虑整格输出描边色 */
-const INK_COVERAGE_MIN = 0.08;
+/**
+ * 格内墨线像素占比达到此值时，才考虑整格输出描边色。
+ * 旧值 0.08 会把描边外侧仅沾到一点抗锯齿灰的格子也染成墨色，
+ * 视觉上描边凭空粗一圈、还带毛边；提高到 0.22 只保留真正压到线的格子。
+ */
+const INK_COVERAGE_MIN = 0.22;
+
+/**
+ * 墨线「核心像素」的亮度上限。
+ *
+ * 描边色若取全部墨线像素均值，抗锯齿过渡会随格子位置忽深忽浅，
+ * 同一圈轮廓会被匹配成好几个深色号，看着发花。只取最暗的一层
+ * 像素代表线芯颜色，整张图的描边才能落在同一个色号上。
+ */
+const INK_CORE_LUMA_MAX = 65;
 
 /**
  * 墨线覆盖主色的最小亮度差。
@@ -242,21 +255,36 @@ export function looksLikeLineArt(src: SourceImage): boolean {
 /**
  * lines：线稿优先。
  *
- * 每格两个统计量：全部不透明像素的盒式均值（base），以及深色墨线像素的均值
- * （ink）。只有「浅底上的深线」——墨线占比达标、且 base 明显亮于 ink——才
- * 整格输出 ink 均值，把抗锯齿稀释掉的描边重新压回纯黑。
- * 头发、深色裤子这类本身成片的暗区不满足亮度差条件，沿用 base 均值：
- * 盒式均值把暗部、发丝高光一起平均出的暖棕，比众数桶的最暗桶更贴近肉眼
- * 看到的颜色，也不会像 Lanczos 那样把细线抹成灰。
+ * 每格统计：深色墨线像素的均值（ink），以及按 32 级粗桶统计的主色（dominant）。
+ * 只有「浅底上的深线」——墨线占比达标、且主色明显亮于 ink——才整格输出 ink，
+ * 把抗锯齿稀释掉的描边重新压回纯黑。
+ *
+ * 其余格子输出格内主色桶的均值而不是整格均值：整格均值会把边缘抗锯齿像素
+ * 和底色混在一起，凭空造出大量原图没有的灰调/浅调中间色，既让色号数膨胀
+ * （一张图多出几十个单颗色号），又让整张图发灰发白显脏。取主色则直接落回
+ * 平涂色块本身的饱和色，边缘的过渡像素被自然丢弃。
+ *
+ * 墨线候选格最后统一做一次骨架细化（Zhang-Suen）：原图黑线宽度常常不足一格，
+ * 跨在格边界上时相邻两格都沾到墨线，直接二值化会让描边胀成 2 格粗；
+ * 细化保留连通性的同时把描边收回 1 格宽，轮廓才细得起来。
  */
 function sampleLines(
   src: SourceImage,
   cols: number,
   rows: number,
 ): CellSamples {
-  const rgb = new Float32Array(cols * rows * 3);
-  const alpha = new Float32Array(cols * rows);
+  const n = cols * rows;
+  const rgb = new Float32Array(n * 3);
+  const inkRgb = new Float32Array(n * 3);
+  const inkMask = new Uint8Array(n);
+  const alpha = new Float32Array(n);
   const { data, width, height } = src;
+
+  // 每通道 32 级（右移 3 位），与 sampleDominant 一致
+  const bucketOf = (r: number, g: number, b: number) =>
+    ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+  const counts = new Map<number, number>();
+  const sums = new Map<number, [number, number, number]>();
 
   for (let gy = 0; gy < rows; gy++) {
     const y0 = Math.floor((gy * height) / rows);
@@ -265,6 +293,8 @@ function sampleLines(
       const x0 = Math.floor((gx * width) / cols);
       const x1 = Math.max(x0 + 1, Math.floor(((gx + 1) * width) / cols));
 
+      counts.clear();
+      sums.clear();
       let opaque = 0;
       let total = 0;
       let sumR = 0;
@@ -274,6 +304,10 @@ function sampleLines(
       let inkR = 0;
       let inkG = 0;
       let inkB = 0;
+      let coreCount = 0;
+      let coreR = 0;
+      let coreG = 0;
+      let coreB = 0;
 
       for (let y = y0; y < y1 && y < height; y++) {
         for (let x = x0; x < x1 && x < width; x++) {
@@ -289,11 +323,28 @@ function sampleLines(
           sumR += r;
           sumG += g;
           sumB += b;
-          if (luma(r, g, b) < INK_LUMA_MAX) {
+          const key = bucketOf(r, g, b);
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+          const s = sums.get(key);
+          if (s) {
+            s[0] += r;
+            s[1] += g;
+            s[2] += b;
+          } else {
+            sums.set(key, [r, g, b]);
+          }
+          const pixelLuma = luma(r, g, b);
+          if (pixelLuma < INK_LUMA_MAX) {
             inkCount++;
             inkR += r;
             inkG += g;
             inkB += b;
+            if (pixelLuma < INK_CORE_LUMA_MAX) {
+              coreCount++;
+              coreR += r;
+              coreG += g;
+              coreB += b;
+            }
           }
         }
       }
@@ -307,6 +358,20 @@ function sampleLines(
       const baseB = sumB / opaque;
       const q = idx * 3;
 
+      // 先落主色（平涂色块本身的饱和色），墨线格之后由细化后的掩码覆盖
+      let bestKey = -1;
+      let bestCount = -1;
+      for (const [key, count] of counts) {
+        if (count > bestCount) {
+          bestCount = count;
+          bestKey = key;
+        }
+      }
+      const sum = sums.get(bestKey)!;
+      rgb[q] = SRGB_TO_LINEAR_LUT[Math.round(sum[0] / bestCount)]!;
+      rgb[q + 1] = SRGB_TO_LINEAR_LUT[Math.round(sum[1] / bestCount)]!;
+      rgb[q + 2] = SRGB_TO_LINEAR_LUT[Math.round(sum[2] / bestCount)]!;
+
       const inkWins =
         inkCount > 0 &&
         inkCount / opaque >= INK_COVERAGE_MIN &&
@@ -314,18 +379,158 @@ function sampleLines(
           INK_CONTRAST_MIN;
 
       if (inkWins) {
-        rgb[q] = SRGB_TO_LINEAR_LUT[Math.round(inkR / inkCount)]!;
-        rgb[q + 1] = SRGB_TO_LINEAR_LUT[Math.round(inkG / inkCount)]!;
-        rgb[q + 2] = SRGB_TO_LINEAR_LUT[Math.round(inkB / inkCount)]!;
-      } else {
-        rgb[q] = SRGB_TO_LINEAR_LUT[Math.round(baseR)]!;
-        rgb[q + 1] = SRGB_TO_LINEAR_LUT[Math.round(baseG)]!;
-        rgb[q + 2] = SRGB_TO_LINEAR_LUT[Math.round(baseB)]!;
+        inkMask[idx] = 1;
+        // 优先取线芯（最暗层）均值，没有线芯像素再退回全部墨线均值
+        const pick = coreCount > 0 ? coreCount : inkCount;
+        const srcR = coreCount > 0 ? coreR : inkR;
+        const srcG = coreCount > 0 ? coreG : inkG;
+        const srcB = coreCount > 0 ? coreB : inkB;
+        inkRgb[q] = SRGB_TO_LINEAR_LUT[Math.round(srcR / pick)]!;
+        inkRgb[q + 1] = SRGB_TO_LINEAR_LUT[Math.round(srcG / pick)]!;
+        inkRgb[q + 2] = SRGB_TO_LINEAR_LUT[Math.round(srcB / pick)]!;
       }
     }
   }
 
+  thinInkMask(inkMask, cols, rows);
+  pruneInkSpurs(inkMask, cols, rows);
+  for (let i = 0; i < n; i++) {
+    if (inkMask[i] === 0) continue;
+    const q = i * 3;
+    rgb[q] = inkRgb[q]!;
+    rgb[q + 1] = inkRgb[q + 1]!;
+    rgb[q + 2] = inkRgb[q + 2]!;
+  }
+
   return { cols, rows, rgb, alpha };
+}
+
+/**
+ * 剪掉骨架上的短毛刺（长度 ≤ maxLength 的 1 邻域分支）。
+ *
+ * 原图描边略有抖动时，细化会在主轮廓旁留下一两格长的「小刺」，
+ * 拼豆图纸上就是看着毛躁的来源。只剪连着分叉点（三岔及以上）的短支，
+ * 不碰独立短线，也不动贴边的线头。
+ */
+function pruneInkSpurs(
+  mask: Uint8Array,
+  cols: number,
+  rows: number,
+  maxLength = 2,
+): void {
+  const n = cols * rows;
+  const neighbors = (idx: number): number[] => {
+    const x = idx % cols;
+    const y = (idx / cols) | 0;
+    const out: number[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+        const ni = ny * cols + nx;
+        if (mask[ni] === 1) out.push(ni);
+      }
+    }
+    return out;
+  };
+  const onBorder = (idx: number): boolean => {
+    const x = idx % cols;
+    const y = (idx / cols) | 0;
+    return x === 0 || x === cols - 1 || y === 0 || y === rows - 1;
+  };
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const remove = new Set<number>();
+    for (let idx = 0; idx < n; idx++) {
+      if (mask[idx] === 0 || remove.has(idx)) continue;
+      const first = neighbors(idx);
+      if (first.length !== 1) continue;
+
+      // 沿度为 2 的格子向内走，直到遇到分叉点或另一个端点
+      const path = [idx];
+      let prev = idx;
+      let cur = first[0]!;
+      while (path.length <= maxLength) {
+        const around = neighbors(cur);
+        if (around.length !== 2) break;
+        path.push(cur);
+        const next = around[0] === prev ? around[1]! : around[0]!;
+        prev = cur;
+        cur = next;
+      }
+      const junction = neighbors(cur);
+      if (
+        junction.length >= 3 &&
+        path.length <= maxLength &&
+        !path.some(onBorder)
+      ) {
+        for (const cell of path) remove.add(cell);
+      }
+    }
+    if (remove.size > 0) {
+      for (const cell of remove) mask[cell] = 0;
+      changed = true;
+    }
+  }
+}
+
+/**
+ * Zhang-Suen 二值骨架细化（8 邻域连通）。
+ *
+ * 墨线掩码里常出现 2 格并排的「粗描边」，去掉其中一侧的冗余格后
+ * 轮廓回到 1 格宽，同时保持连线不断、环不开口。
+ */
+function thinInkMask(mask: Uint8Array, cols: number, rows: number): void {
+  const at = (x: number, y: number): number =>
+    x >= 0 && x < cols && y >= 0 && y < rows && mask[y * cols + x] === 1 ? 1 : 0;
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let step = 0; step < 2; step++) {
+      const remove: number[] = [];
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const idx = y * cols + x;
+          if (mask[idx] === 0) continue;
+
+          // 顺时针 p2..p9：北、东北、东、东南、南、西南、西、西北
+          const p2 = at(x, y - 1);
+          const p3 = at(x + 1, y - 1);
+          const p4 = at(x + 1, y);
+          const p5 = at(x + 1, y + 1);
+          const p6 = at(x, y + 1);
+          const p7 = at(x - 1, y + 1);
+          const p8 = at(x - 1, y);
+          const p9 = at(x - 1, y - 1);
+
+          const neighbors = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+          if (neighbors < 2 || neighbors > 6) continue;
+
+          const ring = [p2, p3, p4, p5, p6, p7, p8, p9, p2];
+          let transitions = 0;
+          for (let i = 0; i < 8; i++) {
+            if (ring[i] === 0 && ring[i + 1] === 1) transitions++;
+          }
+          if (transitions !== 1) continue;
+
+          const cornerOk =
+            step === 0
+              ? p2 * p4 * p6 === 0 && p4 * p6 * p8 === 0
+              : p2 * p4 * p8 === 0 && p2 * p6 * p8 === 0;
+          if (cornerOk) remove.push(idx);
+        }
+      }
+      if (remove.length > 0) {
+        for (const idx of remove) mask[idx] = 0;
+        changed = true;
+      }
+    }
+  }
 }
 
 export function sampleCells(

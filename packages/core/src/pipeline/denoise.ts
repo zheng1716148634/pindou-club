@@ -126,6 +126,68 @@ export function removeSmallRegions(
   return changed;
 }
 
+/**
+ * 合并肉眼几乎分不出的近似色。
+ *
+ * MARD 色卡里存在大量 ΔE 只有 4~6 的邻近色号（如多种灰白、两种米色）。
+ * 逐格独立匹配时，同一块平涂区域会因抗锯齿/压缩噪点在这几个色号间来回跳，
+ * 图纸上就是一片「雪花点」与满屏相近色号。这里把全图用量排序后，
+ * 凡与已保留色号色差 ≤ maxSimilarDeltaE 的都并过去，颜色观感几乎不变，
+ * 但色块干净、色号列表也不再冗长。
+ */
+export function mergeSimilarColors(
+  grid: Uint16Array,
+  colors: PaletteColor[],
+  maxSimilarDeltaE = 6,
+): { mergedColors: number; removed: string[] } {
+  if (maxSimilarDeltaE <= 0) return { mergedColors: 0, removed: [] };
+
+  const counts = new Uint32Array(colors.length + 1);
+  for (let i = 0; i < grid.length; i++) {
+    const v = grid[i]!;
+    if (v !== EMPTY_CELL) counts[v] = (counts[v] ?? 0) + 1;
+  }
+
+  const used: number[] = [];
+  for (let v = 1; v <= colors.length; v++) {
+    if (counts[v]! > 0) used.push(v);
+  }
+  // 用量大的颜色优先保留，小面积的近似色向它靠拢
+  used.sort((a, b) => counts[b]! - counts[a]! || a - b);
+
+  const kept: number[] = [];
+  const remap = new Map<number, number>();
+  for (const v of used) {
+    const from = colors[v - 1]!.lab as Lab;
+    let nearest = -1;
+    let nearestDelta = Number.POSITIVE_INFINITY;
+    for (const k of kept) {
+      const d = deltaE2000(from, colors[k - 1]!.lab as Lab);
+      if (d < nearestDelta) {
+        nearestDelta = d;
+        nearest = k;
+      }
+    }
+    if (nearest > 0 && nearestDelta <= maxSimilarDeltaE) {
+      remap.set(v, nearest);
+    } else {
+      kept.push(v);
+    }
+  }
+
+  if (remap.size > 0) {
+    for (let i = 0; i < grid.length; i++) {
+      const to = remap.get(grid[i]!);
+      if (to !== undefined) grid[i] = to;
+    }
+  }
+
+  return {
+    mergedColors: remap.size,
+    removed: [...remap.keys()].map((v) => colors[v - 1]!.code),
+  };
+}
+
 export interface MergeRareResult {
   /** 被合并掉的色号数 */
   mergedColors: number;

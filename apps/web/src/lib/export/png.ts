@@ -1,7 +1,6 @@
-import { hexToRgb, type Bom } from '@aipindou/core';
+import { hexToRgb, relativeLuminance, type Bom, type RGB } from '@aipindou/core';
 import type { PaletteColor } from '@aipindou/registry';
 import {
-  CODE_GOLD_DARK,
   GRID_HALF_STEP,
   GRID_MAJOR_STEP,
   GRID_PINK_HALF,
@@ -14,10 +13,11 @@ import {
   axisGutterPx,
   axisLabelStep,
   codeFontPx,
+  flowLegendRows,
+  legendItemWidth,
   pickExportCellPx,
   shouldDrawCellCodes,
   shouldLabelAxis,
-  legendEntryLabel,
   BRAND_TEXT,
 } from './layout.js';
 
@@ -85,21 +85,25 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
     input.cellPx ?? pickExportCellPx(Math.max(cols, rows), showCodes);
   const drawCodes = shouldDrawCellCodes(showCodes, cellPx);
 
-  const legendCols = 4;
-  const legendRowH = 36;
-  const legendRows = Math.ceil(bom.entries.length / legendCols);
-  const headerH = 96;
-  const footerH = 36;
-  const legendH = 36 + legendRows * legendRowH + 16;
-  const pad = 28;
+  const legendRowH = 30;
+  const legendChipH = 24;
+  const legendGap = 14;
+  const headerH = 68;
+  const pad = 24;
   const gridW = cols * cellPx;
   const gridH = rows * cellPx;
   const axisGutter = axisGutterPx(cellPx, Math.max(cols, rows));
   const axisStep = axisLabelStep(cellPx);
 
-  const logicalW = pad * 2 + axisGutter * 2 + Math.max(gridW, legendCols * 220);
-  const logicalH =
-    pad + headerH + axisGutter * 2 + gridH + 24 + legendH + footerH + pad;
+  // 小图纸也留足横向宽度给底部色卡条，避免一行只挤下两三个色号
+  const graphW = Math.max(gridW, 720);
+  const logicalW = pad * 2 + axisGutter * 2 + graphW;
+  const legendUsableW = logicalW - pad * 2;
+  const legendRows = flowLegendRows(bom.entries, legendUsableW, legendGap);
+  // 流式色卡条很矮，省下的高度让大图纸也能保住 2 倍渲染（避免降为 1x 发虚）
+  const flowTop = pad + headerH + axisGutter * 2 + gridH + 34;
+  const flowBottom = flowTop + legendRows * legendRowH;
+  const logicalH = flowBottom + 18 + pad;
   const ratio = resolvePixelRatio(logicalW, logicalH, input.pixelRatio ?? EXPORT_PIXEL_RATIO);
 
   const canvas = document.createElement('canvas');
@@ -116,15 +120,15 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#111111';
-  ctx.font = 'bold 24px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText(BRAND_TEXT, pad, pad + 26);
+  ctx.fillStyle = '#1f1f1f';
+  ctx.font = 'bold 20px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(BRAND_TEXT, pad, pad + 20);
   const brandW = ctx.measureText(BRAND_TEXT).width;
 
-  ctx.font = '16px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillStyle = '#222222';
+  ctx.font = '13px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = '#555555';
   const spec = `${sizeLabel} · ${beadSizeLabel}${mirrored ? ' · 镜像' : ''}`;
-  ctx.fillText(spec, pad, pad + 52);
+  ctx.fillText(spec, pad, pad + 39);
   const specW = Math.max(brandW, ctx.measureText(spec).width);
   drawPaletteBadge(
     ctx,
@@ -138,12 +142,12 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
   ctx.textBaseline = 'alphabetic';
 
   const cmPx = (10 / beadWidthMm) * cellPx;
-  const barY = pad + 66;
-  ctx.fillStyle = '#111111';
-  ctx.fillRect(pad, barY, cmPx, 8);
-  ctx.fillStyle = '#333333';
-  ctx.font = '14px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText('校准条 = 1 cm', pad + cmPx + 10, barY + 8);
+  const barY = pad + 51;
+  ctx.fillStyle = '#1f1f1f';
+  ctx.fillRect(pad, barY, cmPx, 6);
+  ctx.fillStyle = '#555555';
+  ctx.font = '12px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText('校准条 = 1 cm', pad + cmPx + 8, barY + 6);
 
   const originX = pad + axisGutter;
   const originY = pad + headerH + axisGutter;
@@ -172,17 +176,17 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
     }
   }
 
-  // 细网格：浅灰细线，缩小看不会把色块压脏
+  // 细网格：与画布预览一致，1 个输出像素宽的浅灰细线
   ctx.strokeStyle = GRID_THIN_COLOR;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1 / ratio;
   ctx.beginPath();
   for (let c = 0; c <= cols; c++) {
-    const x = originX + c * cellPx + 0.5;
+    const x = originX + c * cellPx + 0.5 / ratio;
     ctx.moveTo(x, originY);
     ctx.lineTo(x, originY + gridH);
   }
   for (let r = 0; r <= rows; r++) {
-    const y = originY + r * cellPx + 0.5;
+    const y = originY + r * cellPx + 0.5 / ratio;
     ctx.moveTo(originX, y);
     ctx.lineTo(originX + gridW, y);
   }
@@ -263,8 +267,10 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
         if (value === EMPTY) continue;
         const color = colors[value - 1]!;
         const rgb = hexToRgb(color.hex);
-        ctx.fillStyle = showFill ? codeTextColor(rgb) : CODE_GOLD_DARK;
-        ctx.font = `300 ${codeFontPx(cellPx, color.code.length)}px ui-monospace, Consolas, monospace`;
+        // 与画布预览一致：细字重、淡金色系色号
+        ctx.fillStyle = codeTextColor(rgb);
+        const fontPx = codeFontPx(cellPx, color.code.length);
+        ctx.font = `300 ${fontPx}px ui-monospace, Consolas, monospace`;
         ctx.fillText(
           color.code,
           originX + (c + 0.5) * cellPx,
@@ -274,44 +280,98 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
     }
   }
 
-  // 图例：放在下轴下方，避免和行号重叠
-  const legendY = originY + gridH + axisGutter + 28;
+  // 用料清单：底部紧凑流式色卡条（色块内印色号 + 右侧颗数），照图取豆更顺手
+  const legendTitleY = originY + gridH + axisGutter + 24;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#111111';
-  ctx.font = 'bold 18px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = '#1f1f1f';
+  ctx.font = 'bold 15px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.fillText(
     `用料清单 · ${bom.totalColors} 色 · ${bom.totalBeads} 颗 · 约 ${bom.totalBags} 袋`,
     pad,
-    legendY,
+    legendTitleY,
   );
 
-  const colW = Math.floor((logicalW - pad * 2) / legendCols);
-  bom.entries.forEach((entry, i) => {
-    const col = i % legendCols;
-    const row = Math.floor(i / legendCols);
-    const x = pad + col * colW;
-    const y = legendY + 14 + row * legendRowH;
-    ctx.fillStyle = entry.color.hex.slice(0, 7);
-    ctx.fillRect(x, y, 24, 24);
-    ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-    ctx.strokeRect(x + 0.5, y + 0.5, 23, 23);
-    ctx.fillStyle = '#111';
-    ctx.font = 'bold 16px ui-monospace, Consolas, monospace';
+  let flowX = pad;
+  let flowY = flowTop;
+  for (const entry of bom.entries) {
+    const code = entry.color.code;
+    const itemW = legendItemWidth(code, entry.beads);
+    if (flowX > pad && flowX + itemW > pad + legendUsableW) {
+      flowX = pad;
+      flowY += legendRowH;
+    }
+    const chipW = Math.max(24, code.length * 7 + 12);
+    drawLegendChip(ctx, flowX, flowY, chipW, legendChipH, entry.color, code);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#333333';
+    ctx.font = '600 12px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillText(
-      legendEntryLabel(entry.color.code, entry.beads, entry.bags),
-      x + 32,
-      y + 18,
+      String(entry.beads),
+      flowX + chipW + 5,
+      flowY + legendChipH / 2 + 0.5,
     );
-  });
+    flowX += itemW + legendGap;
+  }
 
-  ctx.fillStyle = '#555555';
-  ctx.font = '13px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText(DISCLAIMER, pad, logicalH - pad);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#888888';
+  ctx.font = '12px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(DISCLAIMER, pad, flowBottom + 18);
 
   // 供 PDF 导出读取实际渲染倍率，追加的提示条按同倍率缩放
   canvas.dataset.pixelRatio = String(ratio);
   return canvas;
+}
+
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+/** 底部色卡条小色块的字色：浅底深字、深底白字，小尺寸下也要读得清 */
+function legendChipTextColor(rgb: RGB): string {
+  return relativeLuminance(rgb) > 0.26 ? '#2b2b2b' : '#ffffff';
+}
+
+function drawLegendChip(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: PaletteColor,
+  code: string,
+) {
+  const hex = color.hex.length >= 7 ? color.hex.slice(0, 7) : color.hex;
+  ctx.fillStyle = hex;
+  roundRectPath(ctx, x, y, w, h, 4);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
+  ctx.lineWidth = 1;
+  roundRectPath(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 4);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = legendChipTextColor(hexToRgb(color.hex));
+  ctx.font = '700 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+  ctx.fillText(code, x + w / 2, y + h / 2 + 0.5);
 }
 
 function drawPaletteBadge(
@@ -323,30 +383,23 @@ function drawPaletteBadge(
   leftLimit: number,
 ) {
   const label = mirrored ? `色卡  ${paletteVersion}  · 镜像` : `色卡  ${paletteVersion}`;
-  const padX = 14;
-  const h = 36;
+  const padX = 12;
+  const h = 28;
   const maxW = Math.max(120, right - leftLimit);
-  let fontPx = 16;
+  let fontPx = 13;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   do {
     ctx.font = `bold ${fontPx}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
     if (ctx.measureText(label).width + padX * 2 <= maxW) break;
     fontPx -= 1;
-  } while (fontPx >= 12);
+  } while (fontPx >= 11);
 
   const textW = ctx.measureText(label).width;
   const w = Math.min(maxW, textW + padX * 2);
   const x = right - w;
   ctx.fillStyle = '#1f2937';
-  ctx.beginPath();
-  const r = 6;
-  ctx.moveTo(x + r, top);
-  ctx.arcTo(x + w, top, x + w, top + h, r);
-  ctx.arcTo(x + w, top + h, x, top + h, r);
-  ctx.arcTo(x, top + h, x, top, r);
-  ctx.arcTo(x, top, x + w, top, r);
-  ctx.closePath();
+  roundRectPath(ctx, x, top, w, h, 5);
   ctx.fill();
   ctx.fillStyle = '#ffffff';
   ctx.fillText(label, x + padX, top + h / 2);
@@ -368,13 +421,14 @@ function drawAxes(
   const gridW = cols * cellPx;
   const gridH = rows * cellPx;
 
-  ctx.fillStyle = '#d4d4d4';
+  // 浅色坐标轴带，避免深灰粗带抢走图案视觉重心
+  ctx.fillStyle = '#f0f0f0';
   ctx.fillRect(originX - gutter, originY - gutter, gridW + gutter * 2, gutter);
   ctx.fillRect(originX - gutter, originY + gridH, gridW + gutter * 2, gutter);
   ctx.fillRect(originX - gutter, originY, gutter, gridH);
   ctx.fillRect(originX + gridW, originY, gutter, gridH);
 
-  ctx.strokeStyle = '#8a8a8a';
+  ctx.strokeStyle = '#d4d4d4';
   ctx.lineWidth = 1;
   ctx.strokeRect(
     originX - gutter + 0.5,
@@ -382,12 +436,12 @@ function drawAxes(
     gridW + gutter * 2 - 1,
     gridH + gutter * 2 - 1,
   );
-  ctx.strokeStyle = '#6b7280';
+  ctx.strokeStyle = '#b9b9b9';
   ctx.strokeRect(originX - 0.5, originY - 0.5, gridW + 1, gridH + 1);
 
-  const fontPx = Math.max(9, Math.min(12, Math.floor(cellPx * 0.4)));
-  ctx.fillStyle = '#1f2937';
-  ctx.font = `bold ${fontPx}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+  const fontPx = Math.max(9, Math.min(12, Math.floor(cellPx * 0.42)));
+  ctx.fillStyle = '#4b5563';
+  ctx.font = `600 ${fontPx}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
