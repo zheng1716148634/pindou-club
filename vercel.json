@@ -3,7 +3,7 @@
   "framework": "astro",
   "installCommand": "pnpm install",
   "buildCommand": "pnpm build",
-  "outputDirectory": "apps/web/dist",
+  "outputDirectory": "dist",
   "functions": {
     "api/style.ts": {
       "maxDuration": 60

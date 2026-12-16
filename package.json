@@ -16,7 +16,7 @@
   ],
   "scripts": {
     "dev": "pnpm --filter @aipindou/web dev",
-    "build": "pnpm --filter @aipindou/web build",
+    "build": "pnpm --filter @aipindou/web build && rm -rf dist && cp -R apps/web/dist dist",
     "preview": "pnpm --filter @aipindou/web preview",
     "test": "pnpm -r --no-bail test",
     "typecheck": "pnpm -r typecheck",
