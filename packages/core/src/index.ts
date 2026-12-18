@@ -26,7 +26,11 @@ export {
 } from './pipeline/denoise.js';
 export type { DenoiseOptions, MergeRareResult } from './pipeline/denoise.js';
 
-export { DEFAULT_BG_TOLERANCE, removeBackground } from './pipeline/background.js';
+export {
+  DEFAULT_BG_TOLERANCE,
+  removeBackground,
+  removeBackgroundPixels,
+} from './pipeline/background.js';
 
 export { limitColors } from './pipeline/limit.js';
 export type { LimitResult } from './pipeline/limit.js';

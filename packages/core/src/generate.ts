@@ -8,7 +8,11 @@
 
 import type { Palette, PaletteColor, Pattern } from '@aipindou/registry';
 import { computeBom, type Bom } from './bom.js';
-import { removeBackground, DEFAULT_BG_TOLERANCE } from './pipeline/background.js';
+import {
+  removeBackground,
+  removeBackgroundPixels,
+  DEFAULT_BG_TOLERANCE,
+} from './pipeline/background.js';
 import {
   DEFAULT_DENOISE,
   mergeRareColors,
@@ -91,8 +95,20 @@ export function generate(
     throw new Error('可用色板为空。请至少选择一种颜色，或关闭「仅用我有的颜色」。');
   }
 
-  // 1. 采样：把图像变成每格一个颜色
-  const samples = sampleCells(src, cols, rows, options.sampleMode ?? 'auto');
+  // 1. 先在原图分辨率清除边缘背景，再采样到格子。
+  //    这样不会因为细线在降采样后只剩半格，就把背景噪声困在主体内部。
+  const sourceForSampling = options.removeBackground
+    ? removeBackgroundPixels(
+        src,
+        options.backgroundTolerance ?? DEFAULT_BG_TOLERANCE,
+      )
+    : src;
+  const samples = sampleCells(
+    sourceForSampling,
+    cols,
+    rows,
+    options.sampleMode ?? 'auto',
+  );
 
   // 2. 匹配：在可用色这个输入域内量化
   const matchOptions: MatchOptions = {
