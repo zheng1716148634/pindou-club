@@ -13,8 +13,10 @@ export interface PatternReport {
   maxDeltaE: number;
   denoisedCells: number;
   mergedRareColors: number;
+  mergedSimilarColors: number;
   keptRareColors: string[];
   limitRemoved: string[];
+  limitMaxDeltaE: number;
   backgroundCleared: number;
 }
 

@@ -164,6 +164,7 @@ function runGenerate() {
       sampleMode: settings.prefs.sampleMode,
       denoise: settings.denoise,
       maxColors: settings.effectiveMaxColors,
+      maxSimilarDeltaE: settings.maxSimilarDeltaE,
       removeBackground: settings.prefs.removeBackground,
       dither: settings.prefs.dither,
       ditherAmount: 0.65,
@@ -524,6 +525,7 @@ watch(
   () => [
     settings.prefs.paletteId,
     settings.prefs.detail,
+    settings.prefs.preserveDetails,
     settings.prefs.sampleMode,
     settings.prefs.maxColors,
     settings.prefs.removeBackground,
@@ -1068,6 +1070,21 @@ onBeforeUnmount(() => {
         </section>
 
         <section class="mb-6">
+          <label
+            class="mb-3 flex cursor-pointer items-start gap-2 rounded-[var(--radius-control)] border border-[var(--surface-border)] bg-[var(--surface-panel)] p-3 text-sm"
+          >
+            <input
+              v-model="settings.prefs.preserveDetails"
+              type="checkbox"
+              class="mt-0.5 shrink-0"
+            />
+            <span>
+              <span class="block font-medium">保留细节（高保真）</span>
+              <span class="mt-0.5 block text-xs font-normal text-[var(--surface-text-muted)]">
+                保留小色块与相近色号；暂时忽略简化、最大色数和近似色合并设置。
+              </span>
+            </span>
+          </label>
           <label class="mb-1 flex items-center justify-between text-sm font-semibold" for="detail">
             <span>细节程度</span>
             <span class="text-xs font-normal text-[var(--surface-text-muted)]">
@@ -1082,9 +1099,12 @@ onBeforeUnmount(() => {
             max="100"
             step="5"
             class="w-full"
+            :disabled="settings.prefs.preserveDetails"
           />
           <p class="m-0 text-xs text-[var(--surface-text-muted)]">
-            拉得越高，拼豆色彩越还原原图（保留更多色号与细小色块）；越低越简化、色号更少更好摆。
+            {{ settings.prefs.preserveDetails
+              ? '保真模式已启用，关闭后可继续用此滑块控制简化程度。'
+              : '拉得越高，拼豆色彩越还原原图（保留更多色号与细小色块）；越低越简化、色号更少更好摆。' }}
             <span v-if="pattern.hasPattern" class="tabular font-medium text-[var(--surface-text)]">
               当前用色 {{ pattern.colors.length }} 色。
             </span>
@@ -1116,7 +1136,13 @@ onBeforeUnmount(() => {
             min="0"
             max="200"
             class="mb-3 w-full rounded-[var(--radius-control)] border border-[var(--surface-border)] bg-[var(--surface-base)] px-2 py-1.5 text-sm"
+            :disabled="settings.prefs.preserveDetails"
           />
+          <p v-if="pattern.report" class="m-0 mb-3 text-xs leading-relaxed text-[var(--surface-text-muted)]">
+            还原度诊断：匹配 ΔE 平均 {{ pattern.report.averageDeltaE }}、最高 {{ pattern.report.maxDeltaE }}；
+            近似色合并 {{ pattern.report.mergedSimilarColors }} 色；
+            限色额外最大 ΔE {{ pattern.report.limitMaxDeltaE }}。
+          </p>
           <label class="flex items-center gap-2 text-sm">
             <input v-model="settings.prefs.dither" type="checkbox" />
             抖动（渐变更平滑，色号可能更碎）
@@ -1411,7 +1437,8 @@ onBeforeUnmount(() => {
       </span>
       <span v-if="drafts.status" class="text-[var(--surface-text-muted)]">{{ drafts.status }}</span>
       <span v-if="pattern.report" class="tabular ml-auto">
-        平均色差 ΔE {{ pattern.report.averageDeltaE }} · 生成耗时
+        平均 ΔE {{ pattern.report.averageDeltaE }} · 最高 ΔE {{ pattern.report.maxDeltaE }}
+        · 生成耗时
         {{ pattern.durationMs }}ms
       </span>
     </footer>

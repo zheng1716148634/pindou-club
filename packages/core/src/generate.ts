@@ -45,6 +45,13 @@ export interface GenerateOptions {
   /** 上限色号数。0 表示不限。 */
   maxColors?: number;
 
+  /**
+   * 近似色合并的最大 ΔE。0 表示关闭，未传时沿用默认值 6。
+   *
+   * 高细节图纸需要保留色卡中的相近色号，调用方可以传 0 禁用这一步。
+   */
+  maxSimilarDeltaE?: number;
+
   denoise?: DenoiseOptions;
 
   /** 去背景。含 alpha 的素材通常不需要。 */
@@ -76,6 +83,8 @@ export interface GenerateReport {
   keptRareColors: string[];
   /** 限色移除的色号 */
   limitRemoved: string[];
+  /** 限色合并造成的最大色差 */
+  limitMaxDeltaE: number;
   /** 去背景清掉的格数 */
   backgroundCleared: number;
 }
@@ -156,7 +165,11 @@ export function generate(
     : { removed: [], maxDeltaE: 0 };
 
   // 7. 近似色合并：不同色号但肉眼几乎同色的一律归一，消除平涂区的色点噪声
-  const similar = mergeSimilarColors(grid, colors);
+  const maxSimilarDeltaE = options.maxSimilarDeltaE ?? 6;
+  const similar =
+    maxSimilarDeltaE > 0
+      ? mergeSimilarColors(grid, colors, maxSimilarDeltaE)
+      : { mergedColors: 0, removed: [] };
 
   // 8. 重新压缩调色板。前面几步会让部分色号彻底消失，
   //    不重压的话图例里会出现用量为 0 的行。
@@ -181,6 +194,7 @@ export function generate(
       mergedSimilarColors: similar.mergedColors,
       keptRareColors: rare.keptRare,
       limitRemoved: limit.removed,
+      limitMaxDeltaE: Number(limit.maxDeltaE.toFixed(2)),
       backgroundCleared,
     },
   };

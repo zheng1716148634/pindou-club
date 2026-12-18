@@ -17,6 +17,8 @@ export interface EditorPrefs {
   rows: number;
   /** 细节程度 0–100：越高越贴近原图色彩（保留更多碎色号与小色块） */
   detail: number;
+  /** 保真模式：跳过简化、限色和相近色合并，尽可能保留匹配结果 */
+  preserveDetails: boolean;
   sampleMode: SampleMode;
   maxColors: number;
   removeBackground: boolean;
@@ -44,6 +46,7 @@ const DEFAULTS: EditorPrefs = {
   // 细节 0 表示尽量简化，100 表示尽量还原原图色彩。默认 75：
   // 新手拿到一张一格一个色号的图纸会直接放弃，而细节丢一点还能接着做。
   detail: 75,
+  preserveDetails: false,
   sampleMode: 'auto',
   maxColors: 0,
   // 白底插画是拼豆素材的常态，默认清掉纯色背景，避免满屏背景豆挤占图纸
@@ -111,6 +114,9 @@ export const useSettingsStore = defineStore('settings', () => {
    * 需要精细控制的高级用户仍可在展开面板里单独覆盖。
    */
   const denoise = computed<DenoiseOptions>(() => {
+    if (prefs.value.preserveDetails) {
+      return { minRegionSize: 0, minColorCount: 0, maxMergeDeltaE: 0 };
+    }
     // 细节越高，简化程度越低：100 → 完全不做降噪/并色，逐格还原
     const t = Math.max(0, Math.min(100, 100 - prefs.value.detail)) / 100;
     return {
@@ -132,6 +138,7 @@ export const useSettingsStore = defineStore('settings', () => {
    * 拉到 100 则不设上限、完全保留匹配到的所有色号；与用户手填的最大色数取更严者。
    */
   const effectiveMaxColors = computed<number>(() => {
+    if (prefs.value.preserveDetails) return 0;
     const detail = Math.max(0, Math.min(100, prefs.value.detail));
     const detailCap =
       detail >= 100 ? 0 : Math.max(3, Math.round(Math.pow(detail / 100, 1.5) * 42));
@@ -139,6 +146,11 @@ export const useSettingsStore = defineStore('settings', () => {
     if (manual > 0 && detailCap > 0) return Math.min(manual, detailCap);
     return manual > 0 ? manual : detailCap;
   });
+
+  /** 细节拉满或保真模式下完全关闭相近色合并。 */
+  const maxSimilarDeltaE = computed<number>(() =>
+    prefs.value.preserveDetails || prefs.value.detail >= 100 ? 0 : 6,
+  );
 
   function persist() {
     write(KEYS.editorPrefs, prefs.value);
@@ -176,6 +188,7 @@ export const useSettingsStore = defineStore('settings', () => {
     sizeInfo,
     denoise,
     effectiveMaxColors,
+    maxSimilarDeltaE,
     persist,
     persistCanvasView,
     setSize,
