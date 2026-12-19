@@ -14,6 +14,8 @@ const props = defineProps<{
   craftCells?: Uint8Array | null;
   craftFocusColor?: number;
   craftActive?: boolean;
+  /** 魔棒选区掩码（整图长度，0/1） */
+  selection?: Uint8Array | null;
   showOutline?: boolean;
   mirrored?: boolean;
   showCodes?: boolean;
@@ -45,6 +47,7 @@ function scheduleRender() {
         : {}),
       ...(props.showOutline ? { showOutline: true } : {}),
       ...(props.mirrored ? { mirrored: true } : {}),
+      ...(props.selection ? { selection: props.selection } : {}),
       showCodes: props.showCodes !== false,
       ...(props.craftActive && props.craftCells
         ? {
@@ -225,6 +228,7 @@ watch(
     props.craftCells,
     props.craftFocusColor,
     props.craftActive,
+    props.selection,
   ],
   scheduleRender,
 );

@@ -18,10 +18,16 @@ export interface LimitResult {
   maxDeltaE: number;
 }
 
+/** 单次合并允许的最大色差：再大就不是「近似色替代」，而是换了一个颜色 */
+const MAX_LIMIT_DELTA_E = 25;
+/** 受保护色号的代价惩罚系数：便宜的特征色合并优先于昂贵的普通色合并 */
+const PROTECTED_PENALTY = 3;
+
 export function limitColors(
   grid: Uint16Array,
   colors: PaletteColor[],
   maxColors: number,
+  protectedColors?: Uint8Array,
 ): LimitResult {
   const removed: string[] = [];
   let maxDeltaE = 0;
@@ -43,26 +49,34 @@ export function limitColors(
     let bestCost = Number.POSITIVE_INFINITY;
     let bestDelta = 0;
 
-    for (const [v, count] of counts) {
+    // 只允许「小面积并入大面积」：否则代价函数可能为了凑数把整张图的主色
+    // 换成一个相近的替代色（例如把主体的正红换成偏粉的玫瑰红），
+    // 画面整体失真，而省下的只是一个色号。
+    //
+    // 保护色号不再「无差别推迟到最后一轮」：那样只要还有一个未保护的大色块
+    // （例如衬衫的蓝 900 格），算法就会反复拿它开刀（ΔE 50 也照并），
+    // 而真正该并的那些十几格的碎色因为是特征色反而全部留下。
+    // 改为代价乘以惩罚系数，让「便宜的受保护合并」先于「昂贵的未保护合并」。
+    for (const [v] of counts) {
+      const countV = counts.get(v)!;
       const from = colors[v - 1]!.lab as Lab;
-      let nearest = -1;
-      let nearestDelta = Number.POSITIVE_INFINITY;
       for (const [other] of counts) {
         if (other === v) continue;
-        const d = deltaE2000(from, colors[other - 1]!.lab as Lab);
-        if (d < nearestDelta) {
-          nearestDelta = d;
-          nearest = other;
+        const countOther = counts.get(other)!;
+        if (countV > countOther) continue;
+        if (countV === countOther && v > other) continue;
+        const delta = deltaE2000(from, colors[other - 1]!.lab as Lab);
+        // 超过硬上限的合并，观感损失大于省一个色号的收益，宁可不并
+        if (delta > MAX_LIMIT_DELTA_E) continue;
+        const penalty = protectedColors?.[v] === 1 ? PROTECTED_PENALTY : 1;
+        // 代价 = 影响格数 × 色差。小面积且有近似替代的颜色最先被牺牲。
+        const cost = countV * delta * penalty;
+        if (cost < bestCost) {
+          bestCost = cost;
+          victim = v;
+          target = other;
+          bestDelta = delta;
         }
-      }
-      if (nearest < 0) continue;
-      // 代价 = 影响格数 × 色差。小面积且有近似替代的颜色最先被牺牲。
-      const cost = count * nearestDelta;
-      if (cost < bestCost) {
-        bestCost = cost;
-        victim = v;
-        target = nearest;
-        bestDelta = nearestDelta;
       }
     }
 

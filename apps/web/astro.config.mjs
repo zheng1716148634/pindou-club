@@ -82,6 +82,12 @@ export default defineConfig({
     // Astro 7 移除了顶层 envDir，改由 Vite 读取：仓库根的 .env 仍能生效
     envDir: monorepoRoot,
     plugins: [tailwindcss()],
+    // three 只在「熨烫预览」弹窗里被动态 import，Vite 会等到首次打开时才现场预构建，
+    // 期间请求 /node_modules/.vite/deps/three.js 会 504，弹窗永远打不开。
+    // 显式列进预构建清单，开发服务器启动时就准备好。
+    optimizeDeps: {
+      include: ['three', 'three/addons/controls/OrbitControls.js'],
+    },
     worker: {
       // 生成管线跑在 Worker 里，需要 ES 模块格式才能 import core
       format: 'es',

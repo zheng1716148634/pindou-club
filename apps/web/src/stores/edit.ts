@@ -21,9 +21,97 @@ export const useEditStore = defineStore('edit', () => {
   const brushValue = ref(0);
   const undoStack = ref<Patch[][]>([]);
   const redoStack = ref<Patch[][]>([]);
+  /**
+   * 魔棒选区：cells 是整图长度的 0/1 掩码，count 供界面显示。
+   * 选区只保存一次点击的连通区域，不保存「所有同色」——
+   * 同色的两处往往是要分开处理的（比如背景和画面里的白高光）。
+   */
+  const selection = ref<{ cells: Uint8Array; count: number } | null>(null);
+
+  function clearSelection() {
+    selection.value = null;
+  }
+
+  /**
+   * 魔棒：从点击格出发选中四连通的同色区域。
+   * 用显式栈而不是递归——大色块可能有上万格，递归会爆栈。
+   */
+  function selectRegion(col: number, row: number) {
+    const pattern = usePatternStore();
+    if (!pattern.grid || pattern.cols === 0) return;
+    const cols = pattern.cols;
+    const rows = pattern.rows;
+    const start = row * cols + col;
+    const target = pattern.grid[start] ?? 0;
+    if (target === 0) {
+      clearSelection();
+      return;
+    }
+    const cells = new Uint8Array(pattern.grid.length);
+    const stack = [start];
+    let count = 0;
+    while (stack.length) {
+      const i = stack.pop()!;
+      if (cells[i] === 1) continue;
+      if (pattern.grid[i] !== target) continue;
+      cells[i] = 1;
+      count++;
+      const c = i % cols;
+      const r = (i / cols) | 0;
+      if (c > 0) stack.push(i - 1);
+      if (c + 1 < cols) stack.push(i + 1);
+      if (r > 0) stack.push(i - cols);
+      if (r + 1 < rows) stack.push(i + cols);
+    }
+    selection.value = count > 0 ? { cells, count } : null;
+  }
+
+  /** 把选区里的豆子一次清空 */
+  function eraseSelection() {
+    const pattern = usePatternStore();
+    const current = selection.value;
+    if (!pattern.grid || !current) return;
+    const next = new Uint16Array(pattern.grid);
+    const patches: Patch[] = [];
+    for (let i = 0; i < next.length; i++) {
+      if (current.cells[i] !== 1) continue;
+      const from = next[i]!;
+      if (from === 0) continue;
+      patches.push({ index: i, from, to: 0 });
+      next[i] = 0;
+    }
+    if (patches.length === 0) return;
+    undoStack.value.push(patches);
+    redoStack.value = [];
+    clearSelection();
+    pattern.commitGridEdit(next, computeBom(next, pattern.colors));
+  }
+
+  /** 把选区整体换成指定色号 */
+  function recolorSelection(toValue: number) {
+    const pattern = usePatternStore();
+    const current = selection.value;
+    if (!pattern.grid || !current || toValue <= 0) return;
+    const next = new Uint16Array(pattern.grid);
+    const patches: Patch[] = [];
+    for (let i = 0; i < next.length; i++) {
+      if (current.cells[i] !== 1) continue;
+      const from = next[i]!;
+      if (from === 0 || from === toValue) continue;
+      patches.push({ index: i, from, to: toValue });
+      next[i] = toValue;
+    }
+    if (patches.length === 0) return;
+    undoStack.value.push(patches);
+    redoStack.value = [];
+    clearSelection();
+    pattern.commitGridEdit(next, computeBom(next, pattern.colors));
+  }
 
   function setTool(next: EditTool) {
     tool.value = next;
+    // 换工具就丢掉选区：留着会让「消除选中」误伤上一轮的格子
+    if (next !== 'wand') clearSelection();
   }
 
   function setBrushFromColorIndex(gridValue: number) {
@@ -39,10 +127,7 @@ export const useEditStore = defineStore('edit', () => {
     const from = pattern.grid[index]!;
 
     if (tool.value === 'wand') {
-      if (from > 0) {
-        // 魔棒：选中同色供批量换色；由外部设置 highlight
-        brushValue.value = from;
-      }
+      selectRegion(col, row);
       return;
     }
 
@@ -127,6 +212,7 @@ export const useEditStore = defineStore('edit', () => {
     const pattern = usePatternStore();
     const patch = undoStack.value.pop();
     if (!patch || !pattern.grid) return;
+    clearSelection();
     const next = new Uint16Array(pattern.grid);
     for (let i = patch.length - 1; i >= 0; i--) {
       const p = patch[i]!;
@@ -140,6 +226,7 @@ export const useEditStore = defineStore('edit', () => {
     const pattern = usePatternStore();
     const patch = redoStack.value.pop();
     if (!patch || !pattern.grid) return;
+    clearSelection();
     const next = new Uint16Array(pattern.grid);
     for (const p of patch) next[p.index] = p.to;
     undoStack.value.push(patch);
@@ -151,6 +238,7 @@ export const useEditStore = defineStore('edit', () => {
     redoStack.value = [];
     brushValue.value = 0;
     tool.value = 'pan';
+    clearSelection();
   }
 
   return {
@@ -158,11 +246,16 @@ export const useEditStore = defineStore('edit', () => {
     brushValue,
     undoStack,
     redoStack,
+    selection,
     setTool,
     setBrushFromColorIndex,
     applyCell,
     floodFill,
     replaceColor,
+    selectRegion,
+    eraseSelection,
+    recolorSelection,
+    clearSelection,
     undo,
     redo,
     resetHistory,

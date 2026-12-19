@@ -122,11 +122,13 @@ export const useSettingsStore = defineStore('settings', () => {
     return {
       // 0 到 6 格：简化程度越高，越激进地抹掉孤立小块
       minRegionSize: Math.round(t * 6),
-      // 0 到 20 颗：全图用量低于此数的色号会被合并
-      minColorCount: Math.round(t * 20),
+      // 0 到 40 颗：用量低于此数的色号会被合并。
+      // 拼豆按整袋买，只出现十几颗的色号同样不划算，所以默认档位的门槛
+      // 比「三五颗」更高一档。
+      minColorCount: Math.round(t * 40),
       // 允许的替代色差随简化程度放宽，但始终有上限——
       // 再怎么简化也不该把红色并进蓝色
-      maxMergeDeltaE: 6 + t * 18,
+      maxMergeDeltaE: 8 + t * 28,
     };
   });
 
@@ -141,16 +143,28 @@ export const useSettingsStore = defineStore('settings', () => {
     if (prefs.value.preserveDetails) return 0;
     const detail = Math.max(0, Math.min(100, prefs.value.detail));
     const detailCap =
-      detail >= 100 ? 0 : Math.max(3, Math.round(Math.pow(detail / 100, 1.5) * 42));
+      detail >= 100 ? 0 : Math.max(3, Math.round(Math.pow(detail / 100, 1.5) * 52));
     const manual = prefs.value.maxColors;
     if (manual > 0 && detailCap > 0) return Math.min(manual, detailCap);
     return manual > 0 ? manual : detailCap;
   });
 
   /** 细节拉满或保真模式下完全关闭相近色合并。 */
-  const maxSimilarDeltaE = computed<number>(() =>
-    prefs.value.preserveDetails || prefs.value.detail >= 100 ? 0 : 6,
-  );
+  const maxSimilarDeltaE = computed<number>(() => {
+    if (prefs.value.preserveDetails || prefs.value.detail >= 100) return 0;
+    // 细节越低，越愿意把相近色并成一个：默认档 8，最低档 16。
+    // 浅色主体（米白 / 淡粉 / 奶油）的邻近色号色差只有 5–8，阈值太小会留下
+    // 一片「一格一个色号」的花斑，所以基准从 6 提到 8。
+    const t = Math.max(0, Math.min(100, 100 - prefs.value.detail)) / 100;
+    return Math.round(6 + t * 10);
+  });
+
+  /** 相邻近似色收拢：同样在保真模式下关闭，避免把用户想保留的分块抹平。 */
+  const maxAdjacentDeltaE = computed<number>(() => {
+    if (prefs.value.preserveDetails || prefs.value.detail >= 100) return 0;
+    const t = Math.max(0, Math.min(100, 100 - prefs.value.detail)) / 100;
+    return Math.round(10 + t * 10);
+  });
 
   function persist() {
     write(KEYS.editorPrefs, prefs.value);
@@ -189,6 +203,7 @@ export const useSettingsStore = defineStore('settings', () => {
     denoise,
     effectiveMaxColors,
     maxSimilarDeltaE,
+    maxAdjacentDeltaE,
     persist,
     persistCanvasView,
     setSize,

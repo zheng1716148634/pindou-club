@@ -13,11 +13,44 @@ export interface PatternReport {
   maxDeltaE: number;
   denoisedCells: number;
   mergedRareColors: number;
+  /** 兜底清理合并掉的碎色号数 */
+  enforcedRareColors: number;
+  /** 并入邻色的「从未成块」色号数 */
+  scatteredMergedColors: number;
   mergedSimilarColors: number;
   keptRareColors: string[];
   limitRemoved: string[];
   limitMaxDeltaE: number;
   backgroundCleared: number;
+  /** 低覆盖率边缘格被回填的数量 */
+  filledCells: number;
+  /** 相邻近似色合并改动的格数 */
+  adjacentMergedCells: number;
+  /** 识别出的关键细节格数（五官/轮廓/纹理） */
+  detailCells: number;
+  /** 孤立异常格 / 其中被保留的细节 */
+  isolatedCells: number;
+  keptIsolatedCells: number;
+  /** 空间连续性整理收敛掉的格子数 */
+  spatialReplacedCells: number;
+  /** 补洞回填的空白格数 */
+  filledHoleCells: number;
+  /** 被邻色吸附的杂色格数 */
+  absorbedSpeckleCells: number;
+  /** 近似色花斑被磨平的格数 */
+  smoothedShadeCells: number;
+  /** 保留的镂空区域数 */
+  keptHoles: number;
+  /** 排布检查结果 */
+  layoutOk: boolean;
+  layoutErrorCells: number;
+  layoutIssues: string[];
+  /** 有豆的有效格数 */
+  effectiveCells: number;
+  /** 空白格数 */
+  emptyCells: number;
+  /** 实际用到的色号数 */
+  colorCount: number;
 }
 
 export type GenerateStatus = 'idle' | 'generating' | 'ready' | 'error';

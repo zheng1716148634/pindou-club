@@ -110,7 +110,7 @@ function downloadResult(index: number) {
       </div>
 
       <div v-if="step === 'choose'">
-        <div class="grid gap-3 sm:grid-cols-3">
+        <div class="grid gap-3 sm:grid-cols-2">
           <button
             v-for="option in STYLE_OPTIONS"
             :key="option.id"

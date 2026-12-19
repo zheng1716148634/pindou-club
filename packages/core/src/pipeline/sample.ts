@@ -3,21 +3,32 @@
  *
  * 提供三种策略，因为拼豆的题材分布跨度很大，单一策略必然有一半场景做不好：
  *
- * - smooth：Lanczos3 加权平均。渐变过渡自然，适合照片、写实插画。
- *   代价是会产生原图没有的中间色，一像素宽的线条会被稀释成灰边。
+ * - smooth：格内代表色。按最终格数直接做格子级统计，主色簇占优时输出主色簇
+ *   均值，否则输出整格 alpha 加权均值。渐变过渡自然，又不会把平涂边缘的
+ *   抗锯齿像素平均成灰边（这是「图纸整体发灰」的主要来源）。
  * - dominant：格内取主色（众数）。轮廓锐利、纯色块不串色，适合像素画、
  *   卡通线稿、表情包这类拼豆最主流的题材。代价是边缘有锯齿。
  * - lines：线稿优先。先按 dominant 取格内主色，但只要格内有足够占比的
  *   深色描边像素，就整格输出描边色。AI 生成的 Q 版 / 卡通图自带抗锯齿
- *   黑线，smooth 会把黑线稀释成灰色格子，lines 专门治这个问题。
+ *   黑线，smooth 的均值分支会把黑线稀释成灰色格子，lines 专门治这个问题。
+ *
+ * 所有策略都是「一格一个代表色」，统计范围严格限制在格子内部：
+ * 跨格卷积（Lanczos）会让相邻格的背景色渗进来，边缘因此发脏、颜色跳变。
  *
  * 默认走 auto：像素画类素材（颜色数少、色块整齐）用 dominant，
  * 有黑描边的平涂插画用 lines，其余用 smooth。
  * 把选择权也留给用户，因为「这张图该锐还是该柔」最终是审美判断。
  */
 
-import { SRGB_TO_LINEAR_LUT } from '../color/convert.js';
-import { resampleLanczos, toLinear, type SourceImage } from './resample.js';
+import { deltaE2000 } from '../color/ciede2000.js';
+import {
+  linearToSrgb,
+  rgbToLab,
+  SRGB_TO_LINEAR_LUT,
+  type Lab,
+} from '../color/convert.js';
+import type { DetailMasks } from './detail.js';
+import type { SourceImage } from './resample.js';
 
 export type SampleMode = 'smooth' | 'dominant' | 'lines' | 'auto';
 
@@ -55,53 +66,147 @@ export function looksLikePixelArt(src: SourceImage): boolean {
   return true;
 }
 
-/** smooth：Lanczos3 降采样后解预乘 */
-function sampleSmooth(
-  src: SourceImage,
-  cols: number,
-  rows: number,
-): CellSamples {
-  const linear = resampleLanczos(toLinear(src), cols, rows);
-  const rgb = new Float32Array(cols * rows * 3);
-  const alpha = new Float32Array(cols * rows);
+/**
+ * 格内主色簇占比达到此值时，smooth 直接输出主色簇均值。
+ *
+ * 平涂插画的格子被描边、抗锯齿过渡压到时，整格均值会退化成「脏灰」；
+ * 主色簇占一半以上说明这一格在视觉上就是那块平涂色，取簇均值等于把
+ * 边缘过渡像素直接丢掉，颜色和原图一致。
+ */
+const CLUSTER_SHARE_MIN = 0.5;
 
-  for (let i = 0, n = cols * rows; i < n; i++) {
-    const p = i * 4;
-    const a = linear.data[p + 3]!;
-    alpha[i] = a;
-    const q = i * 3;
-    if (a > 0) {
-      // 解预乘还原真实颜色，否则半透明格子会偏暗
-      rgb[q] = linear.data[p]! / a;
-      rgb[q + 1] = linear.data[p + 1]! / a;
-      rgb[q + 2] = linear.data[p + 2]! / a;
-    }
-  }
-  return { cols, rows, rgb, alpha };
+/** 大格子/大图的抽样上限：单轴最多统计这么多像素，避免 4K 素材在 Worker 里跑十几秒 */
+const SAMPLE_AXIS_MAX = 64;
+
+/** 主色簇与小色簇的最小色差：达到这个差距说明格内是两种明确颜色，而非渐变 */
+const DETAIL_CONTRAST_MIN = 25;
+
+interface Bucket {
+  n: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+/** 色桶均值（线性空间）转 Lab，用于判断主色与细节色的关系 */
+function bucketLab(bucket: Bucket): Lab {
+  return rgbToLab([
+    linearToSrgb(bucket.r / bucket.n),
+    linearToSrgb(bucket.g / bucket.n),
+    linearToSrgb(bucket.b / bucket.n),
+  ]);
 }
 
 /**
- * dominant：格内众数。
+ * 判断混合格是不是「两种明确颜色的交界」，而不是渐变。
  *
- * 先把颜色量化到较粗的桶再统计众数，否则照片里几乎每个像素都是唯一颜色，
- * 众数退化成「随便取一个」。命中桶之后再用桶内像素的实际均值作为输出，
- * 这样既锁定了主导色，又不会被量化误差整体拉偏。
+ * 深色眼睛压着白色高光、描边扫过浅色脸颊，这类格子的主色往往不到半数。
+ * 此时用均值会凭空插出原图没有的灰边——眼睛周围一圈脏灰就是这么来的。
+ * 高对比（ΔE ≥ 25）直接取主色簇，颜色落到真实存在的那两种之一；
+ * 低对比（同一色系的渐变、抗锯齿过渡）继续取均值，照片的过渡才自然。
  */
-function sampleDominant(
+function isHardEdgeCell(main: Bucket, minor: Bucket): boolean {
+  return deltaE2000(bucketLab(main), bucketLab(minor)) >= DETAIL_CONTRAST_MIN;
+}
+
+/** 深色/亮色簇至少占这么多面积，才允许抢走整格的颜色（避免一粒噪声染黑/提亮整格） */
+const BUCKET_DETAIL_SHARE_MIN = 0.15;
+
+/** 色桶亮度（0-255） */
+function bucketLuma(bucket: Bucket): number {
+  const r = linearToSrgb(bucket.r / bucket.n);
+  const g = linearToSrgb(bucket.g / bucket.n);
+  const b = linearToSrgb(bucket.b / bucket.n);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+/**
+ * 关键区域里的深色小特征取色：眼睛、鼻子、嘴巴、眉毛、睫毛这类特征
+ * 常常只占格子的一小部分，按主色或均值取色都会被浅色底吞掉，
+ * 图纸上就是「五官糊掉、轮廓断线」。
+ *
+ * 只要格内存在占比达标的深色簇，就整格落到该深色——拼豆只有一整颗豆，
+ * 保住特征的形状比保住面积占比更重要。
+ */
+function darkestDetailBucket(
+  buckets: Map<number, Bucket>,
+  weightSum: number,
+  main: Bucket,
+): Bucket | null {
+  const mainLab = bucketLab(main);
+  // 主色本身已经偏暗，说明深色特征已经占了主导，无需干预
+  if (mainLab[0] < 55) return null;
+
+  let pick: Bucket | null = null;
+  let pickLuma = Number.POSITIVE_INFINITY;
+  for (const bucket of buckets.values()) {
+    if (bucket.n / weightSum < BUCKET_DETAIL_SHARE_MIN) continue;
+    const luma = bucketLuma(bucket);
+    if (luma >= 50 || luma >= pickLuma) continue;
+    pickLuma = luma;
+    pick = bucket;
+  }
+  if (!pick) return null;
+  return deltaE2000(mainLab, bucketLab(pick)) >= DETAIL_CONTRAST_MIN ? pick : null;
+}
+
+/**
+ * 亮色小特征取色：暗底上的眼睛高光、金属反光。
+ * 与深色特征对称处理，否则高光会被暗色主簇整格吞掉，眼神直接消失。
+ */
+function brightestDetailBucket(
+  buckets: Map<number, Bucket>,
+  weightSum: number,
+  main: Bucket,
+  minShare: number,
+): Bucket | null {
+  const mainLab = bucketLab(main);
+  // 主色本身已经够亮，说明这不是「暗底上的高光」，无需干预
+  if (mainLab[0] > 160) return null;
+
+  let pick: Bucket | null = null;
+  let pickLuma = -1;
+  for (const bucket of buckets.values()) {
+    if (bucket.n / weightSum < minShare) continue;
+    const luma = bucketLuma(bucket);
+    if (luma <= 150 || luma <= pickLuma) continue;
+    pickLuma = luma;
+    pick = bucket;
+  }
+  if (!pick) return null;
+  return deltaE2000(mainLab, bucketLab(pick)) >= DETAIL_CONTRAST_MIN ? pick : null;
+}
+
+/**
+ * 格内代表色统计（smooth / dominant 共用）。
+ *
+ * 只统计格子自身覆盖的像素，同时累积两套数据：
+ * - 整格 alpha 加权均值（线性空间），代表格子的真实平均色；
+ * - 按 sRGB 粗桶聚合的主色簇，代表格内占主导的平涂色。
+ *
+ * clusterShare 为 0 时永远取主色簇（dominant）；大于 0 时只有主色簇占比
+ * 达标才取簇均值，否则退回整格均值（smooth），渐变因此不会被硬切成色块。
+ */
+function sampleCluster(
   src: SourceImage,
   cols: number,
   rows: number,
+  clusterShare: number,
+  masks?: DetailMasks,
 ): CellSamples {
-  const rgb = new Float32Array(cols * rows * 3);
-  const alpha = new Float32Array(cols * rows);
   const { data, width, height } = src;
+  const n = cols * rows;
+  const rgb = new Float32Array(n * 3);
+  const alpha = new Float32Array(n);
 
   // 每通道 32 级（右移 3 位），共 32768 个桶
   const bucketOf = (r: number, g: number, b: number) =>
     ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
 
-  const counts = new Map<number, number>();
-  const sums = new Map<number, [number, number, number]>();
+  const buckets = new Map<
+    number,
+    { n: number; r: number; g: number; b: number }
+  >();
 
   for (let gy = 0; gy < rows; gy++) {
     const y0 = Math.floor((gy * height) / rows);
@@ -110,57 +215,126 @@ function sampleDominant(
       const x0 = Math.floor((gx * width) / cols);
       const x1 = Math.max(x0 + 1, Math.floor(((gx + 1) * width) / cols));
 
-      counts.clear();
-      sums.clear();
-      let opaque = 0;
-      let total = 0;
+      // 等距抽样：格子很大时不必逐像素统计，主色判断不受影响
+      const stepX = Math.max(1, Math.ceil((x1 - x0) / SAMPLE_AXIS_MAX));
+      const stepY = Math.max(1, Math.ceil((y1 - y0) / SAMPLE_AXIS_MAX));
 
-      for (let y = y0; y < y1 && y < height; y++) {
-        for (let x = x0; x < x1 && x < width; x++) {
+      buckets.clear();
+      let count = 0;
+      let weightSum = 0;
+      let sumR = 0;
+      let sumG = 0;
+      let sumB = 0;
+
+      for (let y = y0; y < y1 && y < height; y += stepY) {
+        for (let x = x0; x < x1 && x < width; x += stepX) {
           const p = (y * width + x) * 4;
-          total++;
-          const a = data[p + 3]!;
-          // 透明像素不参与颜色统计，否则会把背景色混进主体
-          if (a < 128) continue;
-          opaque++;
-          const r = data[p]!;
-          const g = data[p + 1]!;
-          const b = data[p + 2]!;
-          const key = bucketOf(r, g, b);
-          counts.set(key, (counts.get(key) ?? 0) + 1);
-          const s = sums.get(key);
-          if (s) {
-            s[0] += r;
-            s[1] += g;
-            s[2] += b;
+          count++;
+          const a = data[p + 3]! / 255;
+          // 透明像素不携带有效颜色，参与统计会把背景垃圾色混进主体
+          if (a <= 0) continue;
+          const r8 = data[p]!;
+          const g8 = data[p + 1]!;
+          const b8 = data[p + 2]!;
+          const lr = SRGB_TO_LINEAR_LUT[r8]! * a;
+          const lg = SRGB_TO_LINEAR_LUT[g8]! * a;
+          const lb = SRGB_TO_LINEAR_LUT[b8]! * a;
+
+          weightSum += a;
+          sumR += lr;
+          sumG += lg;
+          sumB += lb;
+
+          const key = bucketOf(r8, g8, b8);
+          const bucket = buckets.get(key);
+          if (bucket) {
+            bucket.n += a;
+            bucket.r += lr;
+            bucket.g += lg;
+            bucket.b += lb;
           } else {
-            sums.set(key, [r, g, b]);
+            buckets.set(key, { n: a, r: lr, g: lg, b: lb });
           }
         }
       }
 
       const idx = gy * cols + gx;
-      alpha[idx] = total > 0 ? opaque / total : 0;
-      if (opaque === 0) continue;
+      // 覆盖率取平均 alpha：半透明的边缘格按真实覆盖比例计，
+      // 比「alpha ≥128 的像素计数」更贴近视觉面积
+      alpha[idx] = count > 0 ? weightSum / count : 0;
+      if (weightSum <= 0) continue;
 
-      let bestKey = -1;
-      let bestCount = -1;
-      for (const [key, count] of counts) {
-        if (count > bestCount) {
-          bestCount = count;
-          bestKey = key;
+      let best: { n: number; r: number; g: number; b: number } | null = null;
+      let second: { n: number; r: number; g: number; b: number } | null = null;
+      for (const bucket of buckets.values()) {
+        if (!best || bucket.n > best.n) {
+          second = best;
+          best = bucket;
+        } else if (!second || bucket.n > second.n) {
+          second = bucket;
         }
       }
 
-      const sum = sums.get(bestKey)!;
       const q = idx * 3;
-      rgb[q] = SRGB_TO_LINEAR_LUT[Math.round(sum[0] / bestCount)]!;
-      rgb[q + 1] = SRGB_TO_LINEAR_LUT[Math.round(sum[1] / bestCount)]!;
-      rgb[q + 2] = SRGB_TO_LINEAR_LUT[Math.round(sum[2] / bestCount)]!;
+      let chosen: Bucket | null = null;
+      // 主色簇过半，或格内是两种明确颜色的硬边：都输出主色簇。
+      // 后者避免「深色眼睛 + 白色高光」被插值成灰边。
+      if (
+        best &&
+        (best.n / weightSum >= clusterShare ||
+          (clusterShare > 0 && second && isHardEdgeCell(best, second)))
+      ) {
+        chosen = best;
+      }
+      // 关键区域里的深色小特征（眼睛/嘴/眉/轮廓）优先保住
+      if (masks?.dark[idx] === 1 && best) {
+        const darkPick = darkestDetailBucket(buckets, weightSum, best);
+        if (darkPick) chosen = darkPick;
+      }
+      // 暗底上的高光同样要保住：关键区域里的暗格只要含足够面积的亮色簇，
+      // 就整格落到亮色（眼睛高光通常正好吃掉半格）
+      if (masks && (masks.light[idx] === 1 || masks.critical[idx] === 1) && best) {
+        const lightPick = brightestDetailBucket(
+          buckets,
+          weightSum,
+          best,
+          masks.light[idx] === 1 ? BUCKET_DETAIL_SHARE_MIN : 0.3,
+        );
+        if (lightPick) chosen = lightPick;
+      }
+
+      if (chosen) {
+        rgb[q] = chosen.r / chosen.n;
+        rgb[q + 1] = chosen.g / chosen.n;
+        rgb[q + 2] = chosen.b / chosen.n;
+      } else {
+        rgb[q] = sumR / weightSum;
+        rgb[q + 1] = sumG / weightSum;
+        rgb[q + 2] = sumB / weightSum;
+      }
     }
   }
 
   return { cols, rows, rgb, alpha };
+}
+
+/** smooth：格内代表色，主色簇占优时丢弃抗锯齿过渡像素 */
+function sampleSmooth(
+  src: SourceImage,
+  cols: number,
+  rows: number,
+  masks?: DetailMasks,
+): CellSamples {
+  return sampleCluster(src, cols, rows, CLUSTER_SHARE_MIN, masks);
+}
+
+/** dominant：格内主色簇均值，永远取众数 */
+function sampleDominant(
+  src: SourceImage,
+  cols: number,
+  rows: number,
+): CellSamples {
+  return sampleCluster(src, cols, rows, 0);
 }
 
 /** sRGB 亮度低于此值的像素视为「描边墨线」 */
@@ -268,15 +442,53 @@ export function looksLikeLineArt(src: SourceImage): boolean {
  * 跨在格边界上时相邻两格都沾到墨线，直接二值化会让描边胀成 2 格粗；
  * 细化保留连通性的同时把描边收回 1 格宽，轮廓才细得起来。
  */
+/** 在线稿模式里按关键区域掩码补充取色：深色小特征 / 暗底高光 */
+function pickDetailBucket(
+  counts: Map<number, number>,
+  sums: Map<number, [number, number, number]>,
+  opaque: number,
+  wantDark: boolean,
+  wantLight: boolean,
+  baseLab: Lab,
+): [number, number, number] | null {
+  if (!wantDark && !wantLight) return null;
+  let pick: [number, number, number] | null = null;
+  let pickCount = 0;
+  let pickLuma = wantDark ? Number.POSITIVE_INFINITY : -1;
+
+  for (const [key, count] of counts) {
+    if (count / opaque < BUCKET_DETAIL_SHARE_MIN) continue;
+    const s = sums.get(key)!;
+    const r = s[0] / count;
+    const g = s[1] / count;
+    const b = s[2] / count;
+    const l = luma(r, g, b);
+    if (wantDark) {
+      if (l >= 50 || l >= pickLuma) continue;
+    } else if (l <= 150 || l <= pickLuma) continue;
+    pickLuma = l;
+    pickCount = count;
+    pick = [r, g, b];
+  }
+
+  if (!pick || pickCount === 0) return null;
+  const lab = rgbToLab([Math.round(pick[0]), Math.round(pick[1]), Math.round(pick[2])]);
+  if (deltaE2000(baseLab, lab) < DETAIL_CONTRAST_MIN) return null;
+  return pick;
+}
+
 function sampleLines(
   src: SourceImage,
   cols: number,
   rows: number,
+  masks?: DetailMasks,
 ): CellSamples {
   const n = cols * rows;
   const rgb = new Float32Array(n * 3);
   const inkRgb = new Float32Array(n * 3);
   const inkMask = new Uint8Array(n);
+  const detailRgb = new Float32Array(n * 3);
+  const detailMask = new Uint8Array(n);
   const alpha = new Float32Array(n);
   const { data, width, height } = src;
 
@@ -389,6 +601,25 @@ function sampleLines(
         inkRgb[q + 1] = SRGB_TO_LINEAR_LUT[Math.round(srcG / pick)]!;
         inkRgb[q + 2] = SRGB_TO_LINEAR_LUT[Math.round(srcB / pick)]!;
       }
+
+      // 关键区域的深色小特征 / 暗底高光：线稿模式也要按掩码补回来，
+      // 否则眼睛高光会被墨线规则整格压成黑色。
+      if (masks && (masks.dark[idx] === 1 || masks.light[idx] === 1)) {
+        const pick = pickDetailBucket(
+          counts,
+          sums,
+          opaque,
+          masks.dark[idx] === 1,
+          masks.light[idx] === 1,
+          rgbToLab([Math.round(baseR), Math.round(baseG), Math.round(baseB)]),
+        );
+        if (pick) {
+          detailMask[idx] = 1;
+          detailRgb[q] = SRGB_TO_LINEAR_LUT[Math.round(pick[0])]!;
+          detailRgb[q + 1] = SRGB_TO_LINEAR_LUT[Math.round(pick[1])]!;
+          detailRgb[q + 2] = SRGB_TO_LINEAR_LUT[Math.round(pick[2])]!;
+        }
+      }
     }
   }
 
@@ -400,6 +631,14 @@ function sampleLines(
     rgb[q] = inkRgb[q]!;
     rgb[q + 1] = inkRgb[q + 1]!;
     rgb[q + 2] = inkRgb[q + 2]!;
+  }
+  // 细节色最后覆盖：高光/深色特征优先于墨线规则
+  for (let i = 0; i < n; i++) {
+    if (detailMask[i] === 0) continue;
+    const q = i * 3;
+    rgb[q] = detailRgb[q]!;
+    rgb[q + 1] = detailRgb[q + 1]!;
+    rgb[q + 2] = detailRgb[q + 2]!;
   }
 
   return { cols, rows, rgb, alpha };
@@ -538,6 +777,7 @@ export function sampleCells(
   cols: number,
   rows: number,
   mode: SampleMode = 'auto',
+  masks?: DetailMasks,
 ): CellSamples {
   let resolved = mode;
   if (resolved === 'auto') {
@@ -550,6 +790,6 @@ export function sampleCells(
         : 'smooth';
   }
   if (resolved === 'dominant') return sampleDominant(src, cols, rows);
-  if (resolved === 'lines') return sampleLines(src, cols, rows);
-  return sampleSmooth(src, cols, rows);
+  if (resolved === 'lines') return sampleLines(src, cols, rows, masks);
+  return sampleSmooth(src, cols, rows, masks);
 }

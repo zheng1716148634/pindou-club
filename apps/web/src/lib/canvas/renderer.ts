@@ -46,6 +46,8 @@ export interface RenderOptions {
     cells: Uint8Array;
     focusColor: number;
   };
+  /** 魔棒选区：整图长度的 0/1 掩码，选中格叠加半透明标记 */
+  selection?: Uint8Array;
 }
 
 /**
@@ -215,6 +217,18 @@ export class PatternRenderer {
       );
     }
 
+    if (options.selection) {
+      this.drawSelection(
+        viewport,
+        options.selection,
+        startCol,
+        endCol,
+        startRow,
+        endRow,
+        mirrored,
+      );
+    }
+
     if (options.showOutline) {
       this.drawOutline(viewport, startCol, endCol, startRow, endRow, mirrored);
     }
@@ -370,8 +384,63 @@ export class PatternRenderer {
     }
   }
 
-  /** 高亮某个色号的全部格子，用于图例联动 */
-  private drawHighlight(
+  /**
+   * 魔棒选区叠加层。
+   *
+   * 用蓝色半透明填充 + 四邻接边的深色描边表示「已选中」：
+   * 只填充的话，深色豆子上几乎看不出变化；只描边的话，密集选区会糊成一片。
+   */
+  private drawSelection(
+    viewport: Viewport,
+    selection: Uint8Array,
+    startCol: number,
+    endCol: number,
+    startRow: number,
+    endRow: number,
+    mirrored: boolean,
+  ) {
+    const { ctx, cols } = this;
+    const { scale, offsetX, offsetY } = viewport;
+    const at = (c: number, r: number) =>
+      c >= 0 && c < cols && r >= 0 && r < this.rows ? selection[r * cols + c] === 1 : false;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(37, 99, 235, 0.35)';
+    for (let r = startRow; r < endRow; r++) {
+      for (let c = startCol; c < endCol; c++) {
+        if (selection[r * cols + c] !== 1) continue;
+        ctx.fillRect(
+          this.cellX(c, scale, offsetX, mirrored),
+          offsetY + r * scale,
+          scale,
+          scale,
+        );
+      }
+    }
+
+    ctx.strokeStyle = 'rgba(30, 64, 175, 0.95)';
+    ctx.lineWidth = Math.max(1 / this.dpr, Math.min(2, scale * 0.12));
+    const inset = ctx.lineWidth / 2;
+    for (let r = startRow; r < endRow; r++) {
+      for (let c = startCol; c < endCol; c++) {
+        if (selection[r * cols + c] !== 1) continue;
+        const x = this.cellX(c, scale, offsetX, mirrored);
+        const y = offsetY + r * scale;
+        // 只画选区的外轮廓线，避免每格都描边把画面糊满
+        if (!at(c, r - 1)) ctx.strokeRect(x + inset, y + inset, scale - ctx.lineWidth, ctx.lineWidth);
+        if (!at(c, r + 1)) {
+          ctx.strokeRect(x + inset, y + scale - inset - ctx.lineWidth, scale - ctx.lineWidth, ctx.lineWidth);
+        }
+        if (!at(c - 1, r)) ctx.strokeRect(x + inset, y + inset, ctx.lineWidth, scale - ctx.lineWidth);
+        if (!at(c + 1, r)) {
+          ctx.strokeRect(x + scale - inset - ctx.lineWidth, y + inset, ctx.lineWidth, scale - ctx.lineWidth);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  /** 高亮某个色号的全部格子，用于图例联动 */  private drawHighlight(
     viewport: Viewport,
     value: number,
     startCol: number,

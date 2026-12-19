@@ -21,6 +21,17 @@ import { ALPHA_THRESHOLD, type CellSamples } from './sample.js';
 /** grid 中的空格标记。0 恒为空，真实颜色从 1 开始。 */
 export const EMPTY_CELL = 0;
 
+/**
+ * 回填用的最低覆盖率。
+ *
+ * 0.5 的成格阈值对轮廓边缘过于苛刻：被抗锯齿压到的边缘格往往有 20%~50%
+ * 的面积属于主体，判成空格就会在轮廓上留下缺口（用户看到的「缺失格」）。
+ */
+export const ALPHA_FILL_MIN = 0.2;
+
+/** 回填要求 8 邻域里至少这么多格已经有豆，保证只在主体内部/轮廓上补，不向外扩 */
+const FILL_NEIGHBORS_MIN = 2;
+
 export interface MatchOptions {
   /** Floyd-Steinberg 误差扩散。默认关闭。 */
   dither?: boolean;
@@ -39,6 +50,8 @@ export interface MatchResult {
   usedColors: PaletteColor[];
   /** 每格的匹配色差，用于给出「这张图在你的色板下还原度如何」的量化反馈 */
   deltaE: Float32Array;
+  /** 低覆盖率被回填成豆子的格数，用于报告里交代修补量 */
+  filledCells: number;
 }
 
 /**
@@ -164,7 +177,77 @@ export function matchToPalette(
     }
   }
 
-  return compactPalette(paletteIndex, deltaE, palette, cols, rows);
+  const filledCells = fillLowCoverageCells(
+    paletteIndex,
+    deltaE,
+    samples,
+    labs,
+    cache,
+    cols,
+    rows,
+  );
+
+  return compactPalette(paletteIndex, deltaE, palette, cols, rows, filledCells);
+}
+
+/**
+ * 低覆盖率格子回填。
+ *
+ * 只回填「紧贴主体」的格子：8 邻域至少 FILL_NEIGHBORS_MIN 格已经有豆。
+ * 因此透明背景不会被扩成豆子，空白处也不会凭空补色。
+ * 颜色取该格自身采样色的最近色号——最近邻在非空色板下永远有解，
+ * 不会出现「有效格匹配不到颜色」的缺口。
+ */
+function fillLowCoverageCells(
+  paletteIndex: Uint16Array,
+  deltaE: Float32Array,
+  samples: CellSamples,
+  labs: Lab[],
+  cache: Map<number, { index: number; delta: number }>,
+  cols: number,
+  rows: number,
+): number {
+  const { rgb, alpha } = samples;
+  let filled = 0;
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = y * cols + x;
+      if (paletteIndex[i] !== EMPTY_CELL) continue;
+      if (alpha[i]! < ALPHA_FILL_MIN) continue;
+
+      // 统计 8 邻域里已经有豆的格数：只有紧贴主体才回填，避免把背景扩成豆子
+      let neighbors = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+          if (paletteIndex[ny * cols + nx] !== EMPTY_CELL) neighbors++;
+        }
+      }
+      if (neighbors < FILL_NEIGHBORS_MIN) continue;
+
+      // 用该格自身的真实采样色取最近色号：最近邻永远有解，不会出现匹配失败
+      const q = i * 3;
+      const sr = linearToSrgb(rgb[q]!);
+      const sg = linearToSrgb(rgb[q + 1]!);
+      const sb = linearToSrgb(rgb[q + 2]!);
+      const key = (sr << 16) | (sg << 8) | sb;
+      let hit = cache.get(key);
+      if (!hit) {
+        hit = nearestIndex(rgbToLab([sr, sg, sb]), labs);
+        cache.set(key, hit);
+      }
+
+      paletteIndex[i] = hit.index + 1;
+      deltaE[i] = hit.delta;
+      filled++;
+    }
+  }
+
+  return filled;
 }
 
 /**
@@ -179,6 +262,7 @@ function compactPalette(
   palette: PaletteColor[],
   cols: number,
   rows: number,
+  filledCells: number,
 ): MatchResult {
   const remap = new Map<number, number>();
   const usedColors: PaletteColor[] = [];
@@ -196,5 +280,5 @@ function compactPalette(
     grid[i] = next;
   }
 
-  return { grid, usedColors, deltaE };
+  return { grid, usedColors, deltaE, filledCells };
 }

@@ -7,7 +7,7 @@
 
 import { isCustomActive, loadStyleApiSettings } from './apiSettings.js';
 
-export type StyleId = 'chibi' | 'cartoon';
+export type StyleId = 'chibi' | 'cartoon' | 'pixel';
 
 export interface StyleOption {
   id: StyleId;
@@ -19,6 +19,7 @@ export interface StyleOption {
 export const STYLE_OPTIONS: StyleOption[] = [
   { id: 'chibi', label: 'Q 版', hint: '大头小身、五官简化，人物和宠物都合适' },
   { id: 'cartoon', label: '卡通', hint: '扁平色块、轮廓清晰，照片转色块最稳' },
+  { id: 'pixel', label: '像素风', hint: '复古像素画、粗色块硬边缘，拼豆味最足' },
 ];
 
 /** 一次生成几张候选，供用户挑一张转图纸 */

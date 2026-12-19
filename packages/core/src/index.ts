@@ -16,19 +16,30 @@ export type { MatchOptions, MatchResult } from './pipeline/match.js';
 export { ALPHA_THRESHOLD, looksLikePixelArt, sampleCells } from './pipeline/sample.js';
 export type { CellSamples, SampleMode } from './pipeline/sample.js';
 
+export { collectProtectedColors, detectDetails } from './pipeline/detail.js';
+export type { DetailMasks } from './pipeline/detail.js';
+export { refillIsolatedCells } from './pipeline/spatial.js';
+export type { SpatialOptions, SpatialResult } from './pipeline/spatial.js';
+export { CELL_ERROR, CELL_FILLED, CELL_TRANSPARENT, validateLayout } from './pipeline/validate.js';
+export type { LayoutCheck } from './pipeline/validate.js';
+
 export { resampleLanczos, toLinear } from './pipeline/resample.js';
 export type { LinearImage, SourceImage } from './pipeline/resample.js';
 
 export {
   DEFAULT_DENOISE,
+  mergeAdjacentSimilarColors,
   mergeRareColors,
   removeSmallRegions,
 } from './pipeline/denoise.js';
-export type { DenoiseOptions, MergeRareResult } from './pipeline/denoise.js';
+export type {
+  AdjacentMergeResult,
+  DenoiseOptions,
+  MergeRareResult,
+} from './pipeline/denoise.js';
 
 export {
   DEFAULT_BG_TOLERANCE,
-  removeBackground,
   removeBackgroundPixels,
 } from './pipeline/background.js';
 

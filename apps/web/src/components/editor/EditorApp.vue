@@ -165,6 +165,7 @@ function runGenerate() {
       denoise: settings.denoise,
       maxColors: settings.effectiveMaxColors,
       maxSimilarDeltaE: settings.maxSimilarDeltaE,
+      maxAdjacentDeltaE: settings.maxAdjacentDeltaE,
       removeBackground: settings.prefs.removeBackground,
       dither: settings.prefs.dither,
       ditherAmount: 0.65,
@@ -348,11 +349,8 @@ function onCanvasPaint(cell: { col: number; row: number }) {
     return;
   }
   if (edit.tool === 'wand') {
-    const value = pattern.grid?.[cell.row * pattern.cols + cell.col] ?? 0;
-    if (value > 0) {
-      highlightValue.value = value;
-      edit.setBrushFromColorIndex(value);
-    }
+    // 魔棒只做选区，不直接改图：选中后再点「消除选中」或「换成画笔色」
+    edit.selectRegion(cell.col, cell.row);
     return;
   }
   edit.applyCell(cell.col, cell.row);
@@ -1140,8 +1138,22 @@ onBeforeUnmount(() => {
           />
           <p v-if="pattern.report" class="m-0 mb-3 text-xs leading-relaxed text-[var(--surface-text-muted)]">
             还原度诊断：匹配 ΔE 平均 {{ pattern.report.averageDeltaE }}、最高 {{ pattern.report.maxDeltaE }}；
-            近似色合并 {{ pattern.report.mergedSimilarColors }} 色；
-            限色额外最大 ΔE {{ pattern.report.limitMaxDeltaE }}。
+            有效 {{ pattern.report.effectiveCells }} 格 · 空白 {{ pattern.report.emptyCells }} 格 ·
+            {{ pattern.report.colorCount }} 个色号；
+            近似色合并 {{ pattern.report.mergedSimilarColors }} 色、相邻杂色收拢
+            {{ pattern.report.adjacentMergedCells }} 格、碎色清理
+            {{ pattern.report.mergedRareColors + pattern.report.enforcedRareColors +
+            pattern.report.scatteredMergedColors }} 色、边缘补格
+            {{ pattern.report.filledCells }} 格、细节保护 {{ pattern.report.detailCells }} 格；
+            空间收敛 {{ pattern.report.spatialReplacedCells }} 格（保留有意义的孤立细节
+            {{ pattern.report.keptIsolatedCells }} 格）、杂色吸附
+            {{ pattern.report.absorbedSpeckleCells }} 格、近似色磨平
+            {{ pattern.report.smoothedShadeCells }} 格、补洞
+            {{ pattern.report.filledHoleCells }} 格（保留镂空 {{ pattern.report.keptHoles }} 处）；
+            限色额外最大 ΔE {{ pattern.report.limitMaxDeltaE }}；
+            排布校验 {{ pattern.report.layoutOk ? '通过' : '未通过' }}<template
+              v-if="!pattern.report.layoutOk"
+            >（{{ pattern.report.layoutIssues.join('；') }}）</template>。
           </p>
           <label class="flex items-center gap-2 text-sm">
             <input v-model="settings.prefs.dither" type="checkbox" />
@@ -1276,6 +1288,7 @@ onBeforeUnmount(() => {
           :craft-active="craft.active"
           :craft-cells="craft.cells"
           :craft-focus-color="craft.focusColor"
+          :selection="edit.selection?.cells ?? null"
           :show-outline="settings.canvasView.showOutline"
           :mirrored="settings.canvasView.mirrorPreview"
           :show-codes="settings.canvasView.showCodes"
@@ -1345,15 +1358,34 @@ onBeforeUnmount(() => {
           v-else-if="edit.tool === 'wand'"
           class="m-0 mb-2 text-xs text-[var(--surface-text-muted)]"
         >
-          魔棒：点击格子选中同色，再选画笔色后点「高亮换色」。
-          <button
-            type="button"
-            class="ml-1 underline disabled:opacity-40"
-            :disabled="highlightValue === undefined || edit.brushValue <= 0"
-            @click="replaceHighlightWithBrush"
-          >
-            高亮换色
-          </button>
+          <template v-if="edit.selection">
+            魔棒已选中 {{ edit.selection.count }} 格。
+            <button
+              type="button"
+              class="ml-1 underline"
+              @click="edit.eraseSelection()"
+            >
+              消除选中
+            </button>
+            <button
+              type="button"
+              class="ml-1 underline disabled:opacity-40"
+              :disabled="edit.brushValue <= 0"
+              @click="edit.recolorSelection(edit.brushValue)"
+            >
+              换成画笔色
+            </button>
+            <button
+              type="button"
+              class="ml-1 underline"
+              @click="edit.clearSelection()"
+            >
+              取消选择
+            </button>
+          </template>
+          <template v-else>
+            魔棒：点一格选中相连的同色区域，再消除或换色。
+          </template>
         </p>
 
         <ul v-if="pattern.bom" class="m-0 list-none p-0">
