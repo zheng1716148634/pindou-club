@@ -138,6 +138,10 @@ export interface GenerateReport {
   absorbedSpeckleCells: number;
   /** 近似色花斑被磨平的格数 */
   smoothedShadeCells: number;
+  /** 轮廓磨光改动的格数（去掉单格毛刺、补齐单格凹口） */
+  smoothedContourCells: number;
+  /** 描边破口修补的格数（浅色格戳破深色描边） */
+  repairedOutlineCells: number;
   /** 因面积大或包围色不统一而保留的镂空区域数 */
   keptHoles: number;
   /** 排布检查是否通过 */
@@ -428,6 +432,8 @@ export function generate(
       filledHoleCells: unify.filledHoleCells,
       absorbedSpeckleCells: unify.absorbedSpeckleCells,
       smoothedShadeCells: unify.smoothedShadeCells,
+      smoothedContourCells: unify.smoothedContourCells,
+      repairedOutlineCells: unify.repairedOutlineCells,
       keptHoles: unify.keptHoles,
       layoutOk: layout.ok,
       layoutErrorCells: layout.error,

@@ -32,6 +32,13 @@ export interface UnifyOptions {
    * 看不出来，但拼豆时要为此多开几袋豆。阈值必须很小，才不会动到真正的层次。
    */
   shadeMaxDeltaE?: number;
+  /**
+   * 描边破口修补时，浅色格到背景的最大搜索距离（格）。0 表示关闭。
+   *
+   * 只有靠近轮廓的格子才可能是「描边被浅色戳破」；眼睛高光这类藏在主体
+   * 内部的浅色格离背景很远，靠这个距离天然得到保护。
+   */
+  outlineGapRadius?: number;
 }
 
 export const DEFAULT_UNIFY: Required<UnifyOptions> = {
@@ -39,6 +46,7 @@ export const DEFAULT_UNIFY: Required<UnifyOptions> = {
   speckleMaxSize: 2,
   speckleMaxDeltaE: 35,
   shadeMaxDeltaE: 8,
+  outlineGapRadius: 3,
 };
 
 export interface UnifyResult {
@@ -50,6 +58,10 @@ export interface UnifyResult {
   smoothedShadeCells: number;
   /** 因面积过大或颜色不统一而保留的镂空区域数 */
   keptHoles: number;
+  /** 轮廓磨光改动的格数（去凸起 + 补凹口） */
+  smoothedContourCells: number;
+  /** 描边破口修补的格数（浅色戳破深色描边） */
+  repairedOutlineCells: number;
 }
 
 /** 补洞要求包围色占邻色的比例，避免把多色夹缝抹成单色 */
@@ -65,6 +77,12 @@ const SCATTER_MAX_DELTA_E = 75;
 const SCATTER_MAX_SIZE = 2;
 /** 斑块平滑要求主导邻色至少占这么多票，避免把真正的分界线推走 */
 const SHADE_MAJORITY = 5;
+/** 描边色判定：Lab 亮度低于此值视为深色描边（黑边、瞳孔） */
+const OUTLINE_L_MAX = 38;
+/** 描边破口需要至少这么多深色四邻 */
+const OUTLINE_RING_MIN = 3;
+/** 修补轮数：一轮后新形成的深色邻格继续收敛 */
+const OUTLINE_REPAIR_PASSES = 2;
 
 /**
  * 补洞：把被豆子围住的小块空白填成周围的颜色。
@@ -392,6 +410,119 @@ function smoothShades(
   return replaced;
 }
 
+/**
+ * 描边破口修补：把「浅色格戳破深色描边」的孤点并回描边色。
+ *
+ * AI 平涂插画自带一圈深色描边，采样与色号匹配经常让描边里混进一两颗
+ * 浅色豆，远看就是黑边上扎出来的毛刺。判定条件刻意收紧到两条：
+ *
+ * - 四邻里至少三格是深色描边色——浅格本身只是过渡，不是独立色块；
+ * - 离最近的背景空格不超过 radius 格。眼睛高光、腮红这类浅色格藏在主体
+ *   内部，距背景远，天然得到保护，不会被这条规则吃掉。
+ *
+ * 透明素材没有背景空格，距离恒为无穷，这一步自动跳过。
+ */
+function repairOutlineGaps(
+  grid: Uint16Array,
+  cols: number,
+  rows: number,
+  colors: PaletteColor[],
+  radius: number,
+): number {
+  const n = cols * rows;
+  if (radius <= 0) return 0;
+
+  const dark = new Uint8Array(colors.length + 1);
+  for (let v = 1; v <= colors.length; v++) {
+    dark[v] = (colors[v - 1]!.lab[0] ?? 100) <= OUTLINE_L_MAX ? 1 : 0;
+  }
+
+  // 八邻域 BFS 算出每格到背景的切比雪夫距离，超过 radius 就当作无穷远。
+  const dist = new Uint8Array(n).fill(255);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  for (let i = 0; i < n; i++) {
+    if (grid[i] === EMPTY_CELL) {
+      dist[i] = 0;
+      queue[tail++] = i;
+    }
+  }
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const d = dist[cur]!;
+    if (d >= radius) continue;
+    const x = cur % cols;
+    const y = (cur / cols) | 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+        const ni = ny * cols + nx;
+        if (dist[ni]! > d + 1) {
+          dist[ni] = d + 1;
+          queue[tail++] = ni;
+        }
+      }
+    }
+  }
+
+  let repaired = 0;
+  for (let pass = 0; pass < OUTLINE_REPAIR_PASSES; pass++) {
+    const snapshot = grid.slice();
+    const pending: { cell: number; to: number }[] = [];
+    for (let i = 0; i < n; i++) {
+      const own = snapshot[i]!;
+      if (own === EMPTY_CELL || dark[own] === 1) continue;
+      if (dist[i]! > radius) continue;
+
+      const x = i % cols;
+      const y = (i / cols) | 0;
+      const tally = new Map<number, number>();
+      const visit = (nx: number, ny: number) => {
+        if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) return;
+        const v = snapshot[ny * cols + nx]!;
+        if (v !== EMPTY_CELL && dark[v] === 1) {
+          tally.set(v, (tally.get(v) ?? 0) + 1);
+        }
+      };
+      visit(x + 1, y);
+      visit(x - 1, y);
+      visit(x, y + 1);
+      visit(x, y - 1);
+
+      let darkest = 0;
+      let darkestCount = 0;
+      let total = 0;
+      for (const [value, count] of tally) {
+        total += count;
+        // 多个深色描边色号并存时取亮度最低的，描边保持统一
+        if (
+          count > darkestCount ||
+          (count === darkestCount &&
+            darkest > 0 &&
+            colors[value - 1]!.lab[0]! < colors[darkest - 1]!.lab[0]!)
+        ) {
+          darkest = value;
+          darkestCount = count;
+        }
+      }
+      if (total < OUTLINE_RING_MIN) continue;
+      // 四邻至少三格是描边色，且主导描边色过半：避免把双色交界抹平
+      if (darkestCount / total < 0.6) continue;
+      pending.push({ cell: i, to: darkest });
+    }
+    if (pending.length === 0) break;
+    for (const { cell, to } of pending) {
+      grid[cell] = to;
+      repaired++;
+    }
+  }
+  return repaired;
+}
+
 export function unifyPattern(
   grid: Uint16Array,
   cols: number,
@@ -412,6 +543,7 @@ export function unifyPattern(
   const speckleMaxSize = options.speckleMaxSize ?? DEFAULT_UNIFY.speckleMaxSize;
   const speckleMaxDeltaE = options.speckleMaxDeltaE ?? DEFAULT_UNIFY.speckleMaxDeltaE;
   const shadeMaxDeltaE = options.shadeMaxDeltaE ?? DEFAULT_UNIFY.shadeMaxDeltaE;
+  const outlineGapRadius = options.outlineGapRadius ?? DEFAULT_UNIFY.outlineGapRadius;
 
   // 顺序：先吸附异色孤点，再磨平近似色花斑，然后兜底扫尾零散小块，最后补洞。
   // 前几步只把豆子并进邻色，不会制造新的空白，因此补洞放在最后一次成型。
@@ -449,10 +581,132 @@ export function unifyPattern(
       ? fillHoles(grid, cols, rows, colors, holeMaxSize)
       : { filled: 0, kept: 0 };
 
+  // 最后一道：磨平轮廓上的单格毛刺与单格凹口。
+  // 放在补洞之后，因为补洞会改变谁与空白相邻。
+  const contour = smoothContour(grid, cols, rows);
+  // 再修描边破口：这一步会改变格子颜色但不改变占用，放在轮廓磨光之后，
+  // 避免刚补上的格子又被当作毛刺削掉。
+  const repairedOutlineCells = repairOutlineGaps(
+    grid,
+    cols,
+    rows,
+    colors,
+    outlineGapRadius,
+  );
+
   return {
     filledHoleCells: holes.filled,
     absorbedSpeckleCells: absorbedSpeckleCells + scatteredSpeckleCells,
     smoothedShadeCells,
     keptHoles: holes.kept,
+    smoothedContourCells: contour.removed + contour.filled,
+    repairedOutlineCells,
   };
+}
+
+/**
+ * 轮廓磨光：去掉单格凸起、补上单格凹口。
+ *
+ * 拼豆图纸的轮廓由格子拼出来，本身一定是阶梯状的；但阶梯之外还会出现
+ * 「一颗豆孤零零探出去」和「轮廓上缺了一个凹口」——那才是肉眼看到的毛刺。
+ * 这两类结构在几何上很好判定：
+ *
+ * - 凸起：自己有豆，四邻域只有 0–1 个邻居有豆（一根 1 格宽的小尾巴）；
+ * - 凹口：自己是空白，四邻域有 3 个及以上有豆。
+ *
+ * 这一步刻意不设保护区。深色描边本身就是 1 格宽的「细线结构」，如果让它
+ * 享受保护，描边上那些探出来的单颗黑豆就永远磨不掉——而它们正是最显眼的毛刺。
+ * 受影响的只有线头：一根细线每轮最多被削掉两端的各一格，主体形状不变。
+ */
+export function smoothContour(
+  grid: Uint16Array,
+  cols: number,
+  rows: number,
+  rounds = 3,
+): { removed: number; filled: number } {
+  const n = cols * rows;
+  let removed = 0;
+  let filled = 0;
+
+  const occupiedAt = (x: number, y: number): boolean =>
+    x >= 0 && x < cols && y >= 0 && y < rows && grid[y * cols + x] !== EMPTY_CELL;
+  const occupancy4 = (x: number, y: number): number => {
+    let count = 0;
+    if (occupiedAt(x + 1, y)) count++;
+    if (occupiedAt(x - 1, y)) count++;
+    if (occupiedAt(x, y + 1)) count++;
+    if (occupiedAt(x, y - 1)) count++;
+    return count;
+  };
+
+  for (let round = 0; round < rounds; round++) {
+    const drop: number[] = [];
+    const add: { cell: number; value: number }[] = [];
+
+    for (let i = 0; i < n; i++) {
+      const x = i % cols;
+      const y = (i / cols) | 0;
+      const occupied = occupancy4(x, y);
+
+      if (grid[i] !== EMPTY_CELL) {
+        if (occupied === 0) {
+          // 完全孤立的单颗豆：留着只是让用户多分拣一次
+          drop.push(i);
+        } else if (occupied === 1) {
+          // 只连着一个邻居，要看那个邻居是「大片主体」还是「一根细线」：
+          // - 邻居本身有 3 个以上邻居 → 这是一颗挂在大色块上的凸起，削掉；
+          // - 邻居只有 1–2 个邻居 → 这是一根细线的线头（胡须、天线、头发尖），保留。
+          let nx = -1;
+          let ny = -1;
+          if (occupiedAt(x + 1, y)) {
+            nx = x + 1;
+            ny = y;
+          } else if (occupiedAt(x - 1, y)) {
+            nx = x - 1;
+            ny = y;
+          } else if (occupiedAt(x, y + 1)) {
+            nx = x;
+            ny = y + 1;
+          } else if (occupiedAt(x, y - 1)) {
+            nx = x;
+            ny = y - 1;
+          }
+          if (nx >= 0 && occupancy4(nx, ny) >= 3) drop.push(i);
+        }
+      } else if (occupied >= 3) {
+        // 凹口：三面被豆围住的空格，用出现最多的邻色补齐
+        const tally = new Map<number, number>();
+        const count = (nx: number, ny: number) => {
+          if (!occupiedAt(nx, ny)) return;
+          const v = grid[ny * cols + nx]!;
+          tally.set(v, (tally.get(v) ?? 0) + 1);
+        };
+        count(x + 1, y);
+        count(x - 1, y);
+        count(x, y + 1);
+        count(x, y - 1);
+        let dominant = EMPTY_CELL;
+        let best = 0;
+        for (const [value, hits] of tally) {
+          if (hits > best) {
+            best = hits;
+            dominant = value;
+          }
+        }
+        if (dominant !== EMPTY_CELL) add.push({ cell: i, value: dominant });
+      }
+    }
+
+    if (drop.length === 0 && add.length === 0) break;
+    for (const i of drop) {
+      grid[i] = EMPTY_CELL;
+      removed++;
+    }
+    for (const { cell, value } of add) {
+      grid[cell] = value;
+      filled++;
+    }
+  }
+
+  return { removed, filled };
 }

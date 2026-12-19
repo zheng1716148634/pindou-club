@@ -19,6 +19,8 @@ const props = defineProps<{
   showOutline?: boolean;
   mirrored?: boolean;
   showCodes?: boolean;
+  /** 外轮廓凸角倒角（仅预览） */
+  smoothContour?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -49,6 +51,7 @@ function scheduleRender() {
       ...(props.mirrored ? { mirrored: true } : {}),
       ...(props.selection ? { selection: props.selection } : {}),
       showCodes: props.showCodes !== false,
+      smoothContour: props.smoothContour !== false,
       ...(props.craftActive && props.craftCells
         ? {
             craft: {
@@ -225,6 +228,7 @@ watch(
     props.showOutline,
     props.mirrored,
     props.showCodes,
+    props.smoothContour,
     props.craftCells,
     props.craftFocusColor,
     props.craftActive,

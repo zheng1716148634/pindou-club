@@ -1183,11 +1183,15 @@ onBeforeUnmount(() => {
           <h2 class="m-0 mb-2 text-sm font-semibold">画布显示</h2>
           <label class="mb-2 flex items-center gap-2 text-sm">
             <input v-model="settings.canvasView.showOutline" type="checkbox" />
-            黑色描边（画布与 PNG / PDF 同步）
+            黑色轮廓（只描外轮廓，画布与 PNG / PDF 同步）
           </label>
           <label class="mb-2 flex items-center gap-2 text-sm">
             <input v-model="settings.canvasView.showCodes" type="checkbox" />
             格内显示色号
+          </label>
+          <label class="mb-2 flex items-center gap-2 text-sm">
+            <input v-model="settings.canvasView.smoothContour" type="checkbox" />
+            柔化轮廓阶梯（仅预览，格子数据不变）
           </label>
           <label class="mb-2 flex items-center gap-2 text-sm">
             <input v-model="settings.canvasView.mirrorPreview" type="checkbox" />
@@ -1292,6 +1296,7 @@ onBeforeUnmount(() => {
           :show-outline="settings.canvasView.showOutline"
           :mirrored="settings.canvasView.mirrorPreview"
           :show-codes="settings.canvasView.showCodes"
+          :smooth-contour="settings.canvasView.smoothContour"
           @hover="hoverCell = $event"
           @paint="onCanvasPaint"
         />

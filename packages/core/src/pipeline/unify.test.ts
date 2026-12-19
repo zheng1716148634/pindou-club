@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PaletteColor } from '@aipindou/registry';
 import { EMPTY_CELL } from './match.js';
-import { unifyPattern } from './unify.js';
+import { unifyPattern, smoothContour } from './unify.js';
 
 /** 构造用于测试的色板：只关心 lab 与 code */
 function color(code: string, lab: [number, number, number]): PaletteColor {
@@ -19,8 +19,54 @@ function gridOf(cols: number, rows: number, fill: number): Uint16Array {
   return new Uint16Array(cols * rows).fill(fill);
 }
 
-describe('unifyPattern 补洞', () => {
-  it('补上被单一颜色围住的单格空白', () => {
+describe('smoothContour 轮廓磨光', () => {
+  it('去掉探出去的单格凸起，补齐轮廓上的单格凹口', () => {
+    // 5×5 主体（1 行到 3 行、1 列到 3 列），右侧多一颗凸起，中心缺一格凹口
+    const grid = gridOf(5, 5, EMPTY_CELL);
+    for (let y = 1; y <= 3; y++) {
+      for (let x = 1; x <= 3; x++) grid[y * 5 + x] = 1;
+    }
+    grid[2 * 5 + 4] = 2; // 探出去的单格
+    grid[2 * 5 + 2] = EMPTY_CELL; // 三面被豆围住的凹口
+
+    const result = smoothContour(grid, 5, 5);
+
+    expect(grid[2 * 5 + 4]).toBe(EMPTY_CELL);
+    expect(grid[2 * 5 + 2]).toBe(1);
+    expect(result.removed).toBe(1);
+    expect(result.filled).toBe(1);
+    // 主体其余格子不受影响
+    expect(grid[1 * 5 + 1]).toBe(1);
+    expect(grid[3 * 5 + 3]).toBe(1);
+  });
+
+  it('深色描边上的单格凸起同样会被磨掉', () => {
+    // 描边色（2）探出去的单格不能因为「属于细线结构」就保留，
+    // 否则黑边上永远会有颗粒感
+    const grid = gridOf(5, 5, EMPTY_CELL);
+    for (let y = 1; y <= 3; y++) {
+      for (let x = 1; x <= 3; x++) grid[y * 5 + x] = 1;
+    }
+    grid[3 * 5 + 3] = 1;
+    grid[2 * 5 + 4] = 3;
+
+    smoothContour(grid, 5, 5);
+
+    expect(grid[2 * 5 + 4]).toBe(EMPTY_CELL);
+  });
+
+  it('细线只是被削掉线头，不会被整条吃掉', () => {
+    const grid = gridOf(7, 7, EMPTY_CELL);
+    // 一条 5 格长的竖线
+    for (let y = 1; y <= 5; y++) grid[y * 7 + 3] = 1;
+    smoothContour(grid, 7, 7);
+    let beads = 0;
+    for (let y = 0; y < 7; y++) if (grid[y * 7 + 3] !== EMPTY_CELL) beads++;
+    expect(beads).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('unifyPattern 补洞', () => {  it('补上被单一颜色围住的单格空白', () => {
     const grid = gridOf(5, 5, 1);
     grid[12] = EMPTY_CELL;
     const result = unifyPattern(grid, 5, 5, COLORS, { speckleMaxSize: 0 });
@@ -162,5 +208,64 @@ describe('unifyPattern 杂色吸附', () => {
     const result = unifyPattern(grid, 7, 7, COLORS, { holeMaxSize: 0, speckleMaxSize: 2 });
     expect(result.absorbedSpeckleCells).toBe(0);
     expect(grid[3 * 7 + 3]).toBe(3);
+  });
+});
+
+describe('unifyPattern 描边破口修补', () => {
+  const DARK = color('K', [12, 0, 0]);
+  const CREAM = color('C', [88, 8, 10]);
+  const PALETTE = [DARK, CREAM];
+
+  it('被深色描边三面夹住、紧挨背景的浅色格并回描边色', () => {
+    const grid = gridOf(7, 7, EMPTY_CELL);
+    // 一条深色描边横带，中间戳进一颗浅色豆；它上面就是背景
+    for (let c = 1; c <= 5; c++) grid[2 * 7 + c] = 1;
+    for (let c = 1; c <= 5; c++) grid[3 * 7 + c] = 1;
+    grid[2 * 7 + 3] = 2;
+
+    const result = unifyPattern(grid, 7, 7, PALETTE, {
+      holeMaxSize: 0,
+      speckleMaxSize: 0,
+      shadeMaxDeltaE: 0,
+    });
+
+    expect(result.repairedOutlineCells).toBe(1);
+    expect(grid[2 * 7 + 3]).toBe(1);
+  });
+
+  it('主体内部的浅色高光离背景远，不会被误伤', () => {
+    const grid = gridOf(11, 11, 1);
+    // 中央的浅色高光，四周全是深色，但离背景 5 格远
+    grid[5 * 11 + 5] = 2;
+    for (let c = 0; c <= 10; c++) {
+      grid[0 * 11 + c] = EMPTY_CELL;
+      grid[10 * 11 + c] = EMPTY_CELL;
+    }
+
+    const result = unifyPattern(grid, 11, 11, PALETTE, {
+      holeMaxSize: 0,
+      speckleMaxSize: 0,
+      shadeMaxDeltaE: 0,
+    });
+
+    expect(result.repairedOutlineCells).toBe(0);
+    expect(grid[5 * 11 + 5]).toBe(2);
+  });
+
+  it('关闭 radius 后不做修补', () => {
+    const grid = gridOf(7, 7, EMPTY_CELL);
+    for (let c = 1; c <= 5; c++) grid[2 * 7 + c] = 1;
+    for (let c = 1; c <= 5; c++) grid[3 * 7 + c] = 1;
+    grid[2 * 7 + 3] = 2;
+
+    const result = unifyPattern(grid, 7, 7, PALETTE, {
+      holeMaxSize: 0,
+      speckleMaxSize: 0,
+      shadeMaxDeltaE: 0,
+      outlineGapRadius: 0,
+    });
+
+    expect(result.repairedOutlineCells).toBe(0);
+    expect(grid[2 * 7 + 3]).toBe(2);
   });
 });

@@ -30,12 +30,15 @@ export interface CanvasViewPrefs {
   mirrorPreview: boolean;
   /** 格内显示色号。默认开：对照参考图纸，一眼看到每格是哪号豆 */
   showCodes: boolean;
+  /** 给外轮廓凸角做轻微倒角，柔化阶梯感（仅预览，不改图纸） */
+  smoothContour: boolean;
 }
 
 const CANVAS_DEFAULTS: CanvasViewPrefs = {
   showOutline: false,
   mirrorPreview: false,
   showCodes: true,
+  smoothContour: true,
 };
 
 const DEFAULTS: EditorPrefs = {

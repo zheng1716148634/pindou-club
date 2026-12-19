@@ -48,6 +48,11 @@ export interface RenderOptions {
   };
   /** 魔棒选区：整图长度的 0/1 掩码，选中格叠加半透明标记 */
   selection?: Uint8Array;
+  /**
+   * 柔化外轮廓的阶梯：只给凸角做轻微倒角，不改图纸数据。
+   * 默认开启；需要逐格核对时可以在画布显示里关掉。
+   */
+  smoothContour?: boolean;
 }
 
 /**
@@ -187,6 +192,12 @@ export class PatternRenderer {
       );
     }
 
+    // 外轮廓倒角：只切凸角，色块与格子数据都不变。
+    // 必须在网格线/选区等覆盖层之前做，否则 destination-out 会把它们一起擦掉。
+    if (options.smoothContour !== false && level !== 'blocks') {
+      this.softenContour(viewport, mirrored);
+    }
+
     // 只处理可见区域，避免在缩放很大时遍历全图
     const startCol = Math.max(0, Math.floor(-offsetX / scale));
     const endCol = Math.min(this.cols, Math.ceil((w - offsetX) / scale));
@@ -246,6 +257,72 @@ export class PatternRenderer {
   private cellX(col: number, scale: number, offsetX: number, mirrored: boolean): number {
     const c = mirrored ? this.cols - 1 - col : col;
     return offsetX + c * scale;
+  }
+
+  /**
+   * 柔化外轮廓阶梯：把凸角切掉一个小三角。
+   *
+   * 拼豆终究是一颗颗方豆，不能把整张图模糊掉——那会让色号与网格都失去意义。
+   * 这里只处理「两条外边在同一个角相遇」的凸角：切掉后阶梯的拐点变成一小段
+   * 斜边，远看连续性明显变好，而每一格的中心颜色、网格线、色号都原样保留。
+   * 直边与凹角不动，避免把轮廓啃薄。
+   */
+  private softenContour(viewport: Viewport, mirrored: boolean) {
+    const { ctx, grid, cols, rows } = this;
+    if (!grid) return;
+    const { scale, offsetX, offsetY } = viewport;
+    // 倒角上限 4px：scale 很大时比例不再放大，免得把豆子切成菱形
+    const cut = Math.min(scale * 0.2, 4);
+    if (cut < 1) return;
+
+    // 按屏幕坐标遍历，镜像时把屏幕列映射回逻辑列，四邻判定就不会翻错边
+    const filled = (sc: number, sr: number): boolean => {
+      if (sc < 0 || sc >= cols || sr < 0 || sr >= rows) return false;
+      const lc = mirrored ? cols - 1 - sc : sc;
+      return grid[sr * cols + lc]! !== EMPTY;
+    };
+
+    const startCol = Math.max(0, Math.floor(-offsetX / scale) - 1);
+    const endCol = Math.min(cols, Math.ceil((this.cssWidth - offsetX) / scale) + 1);
+    const startRow = Math.max(0, Math.floor(-offsetY / scale) - 1);
+    const endRow = Math.min(rows, Math.ceil((this.cssHeight - offsetY) / scale) + 1);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = '#000000';
+    const tri = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(cx, cy);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    for (let sr = startRow; sr < endRow; sr++) {
+      for (let sc = startCol; sc < endCol; sc++) {
+        if (!filled(sc, sr)) continue;
+        const x = offsetX + sc * scale;
+        const y = offsetY + sr * scale;
+        // 左上凸角：左、上、左上都为空
+        if (!filled(sc - 1, sr) && !filled(sc, sr - 1) && !filled(sc - 1, sr - 1)) {
+          tri(x, y, x + cut, y, x, y + cut);
+        }
+        // 右上
+        if (!filled(sc + 1, sr) && !filled(sc, sr - 1) && !filled(sc + 1, sr - 1)) {
+          tri(x + scale, y, x + scale - cut, y, x + scale, y + cut);
+        }
+        // 左下
+        if (!filled(sc - 1, sr) && !filled(sc, sr + 1) && !filled(sc - 1, sr + 1)) {
+          tri(x, y + scale, x + cut, y + scale, x, y + scale - cut);
+        }
+        // 右下
+        if (!filled(sc + 1, sr) && !filled(sc, sr + 1) && !filled(sc + 1, sr + 1)) {
+          tri(x + scale, y + scale, x + scale - cut, y + scale, x + scale, y + scale - cut);
+        }
+      }
+    }
+    ctx.restore();
   }
 
   private drawGrid(
@@ -350,7 +427,13 @@ export class PatternRenderer {
     }
   }
 
-  /** 每格描边，对照摆豆时边界更清晰 */
+  /**
+   * 黑色轮廓：只描主体与空白的交界，一层、不加粗。
+   *
+   * 之前是给每一颗豆都描边，缩放后看起来像一层黑网格，边缘的阶梯也被
+   * 「格内描边 + 格外描边」双线放大成锯齿。改成只画外轮廓后，
+   * 整张图只有一圈 1 物理像素的黑线，像素阶梯干净利落。
+   */
   private drawOutline(
     viewport: Viewport,
     startCol: number,
@@ -359,29 +442,48 @@ export class PatternRenderer {
     endRow: number,
     mirrored: boolean,
   ) {
-    const { ctx, grid, cols } = this;
+    const { ctx, grid, cols, rows } = this;
     if (!grid) return;
     const { scale, offsetX, offsetY } = viewport;
-    // 硬边纯黑，不用半透明——半透明黑叠在彩色格子上会发灰
-    ctx.strokeStyle = '#000000';
-    // 至少占一个设备像素，并把轮廓中心吸附到设备像素中心；
-    // 低于 1 个物理像素的描边虽然颜色值是黑色，抗锯齿后看起来却会发灰。
     if (scale < 3) return;
-    ctx.lineWidth = Math.max(1 / this.dpr, scale * 0.06);
+
+    const filled = (c: number, r: number) =>
+      c >= 0 && c < cols && r >= 0 && r < rows && grid[r * cols + c] !== EMPTY;
+
+    // 硬边纯黑；宽度固定 1 个物理像素并吸附到设备像素栅格，
+    // 这样不会因为小数坐标被抗锯齿抹成灰边。
+    const width = 1 / this.dpr;
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = width;
+    ctx.beginPath();
     for (let r = startRow; r < endRow; r++) {
       for (let c = startCol; c < endCol; c++) {
-        if (grid[r * cols + c] === EMPTY) continue;
+        if (!filled(c, r)) continue;
         const x = Math.round(this.cellX(c, scale, offsetX, mirrored) * this.dpr) / this.dpr;
         const y = Math.round((offsetY + r * scale) * this.dpr) / this.dpr;
-        const inset = ctx.lineWidth / 2;
-        ctx.strokeRect(
-          x + inset,
-          y + inset,
-          Math.max(0, scale - ctx.lineWidth),
-          Math.max(0, scale - ctx.lineWidth),
-        );
+        const half = width / 2;
+        // 只在「自己是豆、邻居是空格」的那条边上落笔
+        if (!filled(c, r - 1)) {
+          ctx.moveTo(x, y + half);
+          ctx.lineTo(x + scale, y + half);
+        }
+        if (!filled(c, r + 1)) {
+          const by = y + scale - half;
+          ctx.moveTo(x, by);
+          ctx.lineTo(x + scale, by);
+        }
+        if (!filled(c - 1, r)) {
+          ctx.moveTo(x + half, y);
+          ctx.lineTo(x + half, y + scale);
+        }
+        if (!filled(c + 1, r)) {
+          const bx = x + scale - half;
+          ctx.moveTo(bx, y);
+          ctx.lineTo(bx, y + scale);
+        }
       }
     }
+    ctx.stroke();
   }
 
   /**

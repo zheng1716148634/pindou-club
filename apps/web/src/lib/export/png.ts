@@ -192,19 +192,43 @@ export function renderPatternCanvas(input: PngExportInput): HTMLCanvasElement {
   }
   ctx.stroke();
 
-  // 描边仅围绕有豆的格子绘制，不给空白区加黑框；放在网格之后，保证黑边不被浅网格冲淡。
+  // 描边只画主体与空白的交界（外轮廓），一层 1 像素黑线；
+  // 逐格描边会形成一层黑网格，像素阶梯看起来就像锯齿。
   if (showOutline) {
     ctx.strokeStyle = '#000000';
     ctx.lineWidth = 1;
+    ctx.beginPath();
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const srcC = mirrored ? cols - 1 - c : c;
         if (grid[r * cols + srcC] === EMPTY) continue;
-        const x = originX + c * cellPx;
-        const y = originY + r * cellPx;
-        ctx.strokeRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
+        const x = originX + c * cellPx + 0.5;
+        const y = originY + r * cellPx + 0.5;
+        const inRow = (cc: number) =>
+          cc >= 0 && cc < cols && grid[r * cols + (mirrored ? cols - 1 - cc : cc)] !== EMPTY;
+        const inCol = (rr: number) =>
+          rr >= 0 && rr < rows && grid[rr * cols + srcC] !== EMPTY;
+        if (!inCol(r - 1)) {
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + cellPx - 1, y);
+        }
+        if (!inCol(r + 1)) {
+          const by = y + cellPx - 1;
+          ctx.moveTo(x, by);
+          ctx.lineTo(x + cellPx - 1, by);
+        }
+        if (!inRow(c - 1)) {
+          ctx.moveTo(x, y);
+          ctx.lineTo(x, y + cellPx - 1);
+        }
+        if (!inRow(c + 1)) {
+          const bx = x + cellPx - 1;
+          ctx.moveTo(bx, y);
+          ctx.lineTo(bx, y + cellPx - 1);
+        }
       }
     }
+    ctx.stroke();
   }
 
   // 粉色辅助网格：每 10 格实线、每 5 格虚线，叠在色块之上，缩小看成片时更易数格
